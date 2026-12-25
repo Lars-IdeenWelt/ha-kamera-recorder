@@ -275,6 +275,8 @@ class Steering(unittest.IsolatedAsyncioTestCase):
                 return entries
             if kind == "get_config":
                 return {"version": version}
+            if kind == "system_log/list":
+                return []
             entity = data["service_data"].pop("entity_id")
             self.calls.append((data["service"], entity, data["service_data"]))
         ha.command = command
@@ -352,6 +354,47 @@ class Steering(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls[0][2]["continuous_duration"], duration)
             self.assertEqual(self.calls[-1][2], {"move_mode": "Stop"})
             await c.close()
+
+    async def test_onvif_integration_tries_other_ways(self):
+        cam = lambda n: {**self.entry(f"camera.{n}", f"x#{n}", "onvif"), "device_id": "d"}  # noqa: E731
+        ha, log = self.home([cam("a"), cam("b")], {}), []
+        plain = ha.command
+
+        async def command(kind, **data):
+            if kind == "system_log/list":
+                return log
+            return await plain(kind, **data)
+        ha.command = command
+        c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.a"}, ha)
+        await c.info()
+        bad = {"name": "homeassistant.components.onvif", "timestamp": 1.0, "message": ["ContinuousMove not supported on device 'x'"]}
+        log.append(bad)
+        await c.move("left")
+        await c.stop()  # alte Meldung zählt nicht
+        for entity, mode in (("camera.a", "ContinuousMove"), ("camera.b", "ContinuousMove"), ("camera.a", "RelativeMove")):
+            self.calls.clear()
+            await c.move("left")
+            bad["timestamp"] = control.time.time() + 1
+            with self.assertRaises(HAError):
+                await c.stop()
+            bad["timestamp"] = 1.0
+            self.assertEqual((self.calls[0][1], self.calls[0][2]["move_mode"]), (entity, mode))
+        self.assertEqual(len(self.calls), 1)  # feste Schritte werden nicht abgebrochen
+        await c.info()
+        self.assertEqual(c.backend.ways[c.backend.way], ("camera.b", "RelativeMove"))
+        await c.close()
+
+    async def test_refused_move_is_retried_while_held(self):
+        c = control.Controller(self.CAM, None)
+        c.backend = mock.AsyncMock(repeat=False)
+        c.backend.start.side_effect = [OnvifError("nein"), None]
+        with self.assertRaises(OnvifError):
+            await c.move("left")
+        await c.move("left")
+        await c.move("left")
+        self.assertEqual(c.backend.start.await_count, 2)
+        await c.close()
+        c.backend.stop.assert_awaited_once()
 
     async def test_watchdog_stops_and_retries(self):
         c, quiet = control.Controller(self.CAM, None, lambda s: quiet.append(s)), []

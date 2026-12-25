@@ -49,6 +49,9 @@ class DirectOnvif:
     async def stop(self) -> None:
         await self.client.stop()
 
+    async def check(self) -> None:
+        pass  # Fehler meldet die Kamera hier direkt
+
     async def preset(self, key: str) -> None:
         await self.client.goto(key)
 
@@ -74,6 +77,10 @@ class ViaHome:
         self.found: dict[str, str] = {}  # Funktion -> Entität
         self.off: set[str] = set()  # in Home Assistant deaktivierte Funktionen
         self.repeat = False
+        self.old = False  # ONVIF-Integration, die nach jedem Befehl selbst anhält
+        self.ways: list[tuple[str, str]] = [(entity, "ContinuousMove")]  # ONVIF: Wege, die Kamera zu bewegen
+        self.way = 0
+        self.sent = 0.0  # seit wann ungeprüfte ONVIF-Befehle laufen
 
     async def _call(self, domain: str, service: str, entity: str, **data) -> None:
         await self.ha.command("call_service", domain=domain, service=service,
@@ -88,7 +95,14 @@ class ViaHome:
             # Ältere Versionen halten nach jedem Befehl von selbst an, dort wird er wiederholt
             version = (await self.ha.command("get_config")).get("version", "")
             nums = [int(n) for n in re.findall(r"\d+", version)[:2]]
-            self.repeat = nums < [2026, 6]
+            self.old = nums < [2026, 6]
+            # Nicht jedes Profil einer Kamera kann steuern, darum auch die anderen kennen
+            same = [e["entity_id"] for e in entries if e.get("platform") == "onvif" and not e.get("disabled_by")
+                    and cam.get("device_id") and e.get("device_id") == cam["device_id"]
+                    and e["entity_id"].startswith("camera.") and e["entity_id"] != self.entity]
+            self.ways = [(e, mode) for mode in ("ContinuousMove", "RelativeMove") for e in (self.entity, *same)]
+            self.way %= len(self.ways)
+            self.repeat = self.old or self.ways[self.way][1] == "RelativeMove"
         if self.platform != "reolink" or not (m := CAMERA_KEYS.match(str(cam["unique_id"]))):
             return
         own = {(e["entity_id"].split(".")[0], e["unique_id"]): e for e in entries if e.get("platform") == "reolink"}
@@ -145,8 +159,13 @@ class ViaHome:
             pan, tilt, zoom = MOVES[move]
             data = {"pan": "RIGHT" if pan > 0 else "LEFT"} if pan else {"tilt": "UP" if tilt > 0 else "DOWN"} if tilt \
                 else {"zoom": "ZOOM_IN" if zoom > 0 else "ZOOM_OUT"}
-            await self._call("onvif", "ptz", self.entity, move_mode="ContinuousMove", distance=SPEED,
-                             continuous_duration=1 if self.repeat else 0, **data)
+            entity, mode = self.ways[self.way]
+            self.sent = self.sent or time.time()
+            if mode == "RelativeMove":
+                await self._call("onvif", "ptz", entity, move_mode=mode, distance=0.1, speed=SPEED, **data)
+            else:
+                await self._call("onvif", "ptz", entity, move_mode=mode, distance=SPEED,
+                                 continuous_duration=1 if self.old else 0, **data)
         elif entity := self.found.get(f"ptz_{move}"):
             await self._call("button", "press", entity)
         elif move.startswith("zoom") and (entity := self.found.get("zoom")):
@@ -163,9 +182,33 @@ class ViaHome:
 
     async def stop(self) -> None:
         if self.platform == "onvif":
-            await self._call("onvif", "ptz", self.entity, move_mode="Stop")
+            entity, mode = self.ways[self.way]
+            if mode != "RelativeMove":  # feste Schritte enden von selbst
+                await self._call("onvif", "ptz", entity, move_mode="Stop")
         elif entity := self.found.get("ptz_stop"):
             await self._call("button", "press", entity)
+
+    async def check(self) -> None:
+        """Die ONVIF-Integration meldet immer Erfolg; ob etwas schiefging, steht nur im Protokoll."""
+        since, self.sent = self.sent, 0.0
+        if not since:
+            return
+        try:
+            log = await self.ha.command("system_log/list", wait=5)
+        except HAError:
+            return
+        texts = [e["message"][-1] for e in log or [] if "onvif" in e["name"] and e["timestamp"] >= since and e["message"]
+                 and re.search(r"PTZ|Move", e["message"][-1])]
+        if not texts:
+            return
+        _LOG.warning("Home Assistant meldet: %s", " / ".join(texts))
+        if not any("Move not supported" in t for t in texts):
+            raise HAError(f"Home Assistant meldet: {texts[0]}")
+        self.way = (self.way + 1) % len(self.ways)
+        self.repeat = self.old or self.ways[self.way][1] == "RelativeMove"
+        if self.way:
+            raise HAError("So ließ sich die Kamera nicht bewegen. Bitte noch einmal drücken, die App versucht einen anderen Weg.")
+        raise HAError("Die Kamera lässt sich über die ONVIF-Integration von Home Assistant nicht bewegen")
 
     async def preset(self, key: str) -> None:
         if not self.platform:
@@ -207,6 +250,7 @@ class Controller:
         self._quiet = quiet
         self._lock = asyncio.Lock()
         self._active = ""
+        self._running = False  # hat die Kamera den Befehl angenommen?
         self._deadline = 0.0
         self._watch: asyncio.Task | None = None
 
@@ -218,7 +262,7 @@ class Controller:
             raise Invalid("Unbekannte Richtung")
         async with self._lock:
             self._quiet(HOLD + 6)
-            if self._active == move and not self.backend.repeat:
+            if self._active == move and self._running and not self.backend.repeat:
                 self._deadline = time.monotonic() + HOLD
                 return
             if self._active and self._active != move:
@@ -226,11 +270,12 @@ class Controller:
             if self._active != move:
                 _LOG.info("%s: %s", self._name, move)
             # Vor dem Befehl merken: auch wenn die Antwort ausbleibt, kann die Kamera schon laufen
-            self._active = move
+            self._active, self._running = move, False
             self._deadline = time.monotonic() + HOLD
             if self._watch is None or self._watch.done():
                 self._watch = asyncio.create_task(self._guard())
             await self.backend.start(move)
+            self._running = True
             self._deadline = time.monotonic() + HOLD
 
     async def _guard(self) -> None:
@@ -256,6 +301,7 @@ class Controller:
         async with self._lock:
             if self._active:
                 await self._halt()
+        await self.backend.check()
 
     async def preset(self, key: str) -> None:
         async with self._lock:
@@ -273,7 +319,9 @@ class Controller:
 
     async def close(self) -> None:
         try:
-            await self.stop()
+            async with self._lock:
+                if self._active:
+                    await self._halt()
         except (HAError, OnvifError) as err:
             _LOG.warning("Kamera ließ sich nicht anhalten: %s", err)
         if self._watch:

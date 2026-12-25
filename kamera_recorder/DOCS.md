@@ -29,7 +29,7 @@ Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Kar
 | ONVIF-Kamera, in Home Assistant eingebunden | nichts nötig | Schwenken, Zoom |
 
 - Angezeigt wird nur, was die Kamera meldet. Bei der ONVIF-Integration von Home Assistant ist das nicht erkennbar, dort erscheinen die Pfeile immer. Hat die Kamera keinen Motor, *Steuerung im Livebild zeigen* ausschalten.
-- **Die Steuerung geht nicht?** Unter *Bearbeiten* auf „Steuerung prüfen“ tippen. Dort steht, was die App gefunden hat. Befehle und Fehler stehen im Protokoll der App.
+- **Die Steuerung geht nicht?** Unter *Bearbeiten* auf „Steuerung prüfen“ tippen. Dort steht, was die App gefunden hat. „Testbewegung nach links“ bewegt die Kamera kurz und zeigt, ob der Befehl ankam. Befehle und Fehler stehen im Protokoll der App.
 - **Reolink-Zoom fehlt?** In Home Assistant beim Gerät die deaktivierten Tasten „PTZ zoom in“ und „PTZ zoom out“ aktivieren.
 - **Positionen** legst du in der App des Kameraherstellers an.
 - **Bewegungserkennung:** Beim Steuern und einige Sekunden danach löst Bewegung im Bild keine Aufnahme aus. Bewegungsmelder lösen weiter aus. Schwenkt die Kamera von selbst, etwa beim automatischen Verfolgen, kann das als Bewegung zählen.

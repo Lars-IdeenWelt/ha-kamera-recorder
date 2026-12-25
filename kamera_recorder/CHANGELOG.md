@@ -1,3 +1,10 @@
+## 1.7.2
+
+- Steuerung: Fehlermeldungen bleiben sichtbar und verschwinden nicht mehr beim Loslassen
+- ONVIF über Home Assistant: Die App erkennt, wenn Home Assistant einen Befehl nicht ausführt, zeigt den Grund und versucht einen anderen Weg
+- Abgelehnte Befehle werden wiederholt, solange die Taste gehalten wird; kurzes Antippen bewegt die Kamera etwas länger
+- „Steuerung prüfen“ bietet eine Testbewegung an
+
 ## 1.7.1
 
 - Reolink-Kameras mit mehreren Objektiven: Steuertasten werden gefunden

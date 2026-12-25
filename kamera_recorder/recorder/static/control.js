@@ -17,14 +17,15 @@ function remote(url, say, used = () => {}) {
     if (!r.ok) throw new Error(data.error || "Die Steuerung ist nicht erreichbar");
     return data;
   };
-  // Streng der Reihe nach, damit „Anhalten“ nie vor „Bewegen“ ankommt
-  const send = (body, keepalive) => queue = queue.then(() => call(body, keepalive)).then(() => { say(""); return true; }, e => { say(e.message); return false; });
+  // Streng der Reihe nach, damit „Anhalten“ nie vor „Bewegen“ ankommt. Ein geglücktes
+  // „Anhalten“ lässt die Meldung stehen, sonst sähe man den Fehler vom Bewegen nie.
+  const send = (body, keepalive) => queue = queue.then(() => call(body, keepalive)).then(() => { if (body.action !== "stop") say(""); return true; }, e => { say(e.message); return false; });
   const release = () => {
     if (!held) return;
     held = ""; clearInterval(beat); used();
     moves.forEach(b => b.classList.remove("on"));
     // Kurzes Antippen soll die Kamera ein sichtbares Stück bewegen
-    queue = queue.then(() => new Promise(r => setTimeout(r, Math.max(0, began + 350 - Date.now()))));
+    queue = queue.then(() => new Promise(r => setTimeout(r, Math.max(0, began + 600 - Date.now()))));
     send({action: "stop"}, true);
   };
   const press = b => {
@@ -47,7 +48,8 @@ function remote(url, say, used = () => {}) {
         el.onpointerup = el.onpointercancel = el.onlostpointercapture = release;
         el.onkeydown = e => { if ([" ", "Enter"].includes(e.key)) { e.preventDefault(); if (!e.repeat) press(el); } };
         el.onkeyup = e => { if ([" ", "Enter"].includes(e.key)) release(); };
-        el.onblur = release;
+        // Nur die gehaltene Taste: beim Wechsel verliert die vorige den Fokus erst nach dem Drücken
+        el.onblur = () => { if (el.classList.contains("on")) release(); };
       });
       root.querySelectorAll("[data-preset]").forEach(el => el.onclick = () => { used(); send({action: "preset", value: el.dataset.preset}); });
       root.querySelectorAll("[data-switch]").forEach(el => {

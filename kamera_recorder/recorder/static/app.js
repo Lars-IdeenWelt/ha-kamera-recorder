@@ -146,7 +146,7 @@ async function editCam(cam) {
       <div data-if="control=onvif">${field("ONVIF-Port", `<input type="number" name="onvif_port" min="1" max="65535" value="${c.onvif_port}">`, "Reolink: 8000, Tapo: 2020. Benutzername und Passwort kommen aus der Stream-Adresse.")}</div>
       <div data-if="control=ha">${field("Kamera in Home Assistant", `<select name="control_entity">${ents(o.cameras, c.control_entity)}</select>`)}</div>
     </div>
-    ${cam ? `<p><button type="button" id="ct">Steuerung prüfen</button></p><p class="hint" id="cr" role="status"></p>` : ""}
+    ${cam ? `<p><button type="button" id="ct">Steuerung prüfen</button></p><p class="hint" id="cr" role="status"></p><p><button type="button" id="cm" hidden>Testbewegung nach links</button></p>` : ""}
     ${check("on_demand", c.on_demand, "Nur bei Auslösung verbinden", "Für Akku- und Cloud-Kameras wie Ring oder Blink. Ohne Vorlauf und ohne Bewegungserkennung im Bild.")}
     ${check("audio", c.audio, "Ton aufnehmen")}
     ${check("enabled", c.enabled, "Kamera eingeschaltet")}
@@ -207,13 +207,23 @@ async function editCam(cam) {
     $("#ct").onclick = async () => {
       const out = $("#cr"), changed = ["type", "entity_id", "control", "control_entity", "onvif_port", "url", "ha_control"].some(k => val(k) !== String(cam[k]));
       if (changed) { out.textContent = "Du hast die Verbindung geändert. Bitte erst speichern, dann prüfen."; return; }
-      $("#ct").disabled = true; out.textContent = "Prüfe …";
+      $("#ct").disabled = true; $("#cm").hidden = true; out.textContent = "Prüfe …";
       try {
         const i = await api(`cameras/${cam.id}/control`);
         const can = [i.move && "Schwenken", i.zoom && "Zoom", i.presets.length && `${i.presets.length} ${i.presets.length === 1 ? "Position" : "Positionen"}`, ...i.switches.map(s => s.name)].filter(Boolean);
+        $("#cm").hidden = !i.move;
         out.textContent = [can.length ? `Gefunden: ${can.join(", ")}.` : "Keine Steuerung gefunden.", i.hint, i.about].filter(Boolean).join(" ");
       } catch (e) { out.textContent = `Fehler: ${e.message}`; }
       $("#ct").disabled = false;
+    };
+    $("#cm").onclick = async () => {
+      const out = $("#cr"), send = body => api(`cameras/${cam.id}/control`, "POST", body);
+      $("#cm").disabled = true; out.textContent = "Die Kamera sollte sich jetzt etwa eine Sekunde bewegen …";
+      try {
+        try { await send({action: "move", value: "left"}); await new Promise(r => setTimeout(r, 1000)); } finally { await send({action: "stop"}); }
+        out.textContent = "Der Befehl wurde ohne Fehler angenommen. Hat sich die Kamera nicht bewegt, probiere dieselbe Bewegung in Home Assistant oder in der App des Herstellers.";
+      } catch (e) { out.textContent = `Fehler: ${e.message}`; }
+      $("#cm").disabled = false;
     };
     $("#cd").onclick = () => { dlg.close(); confirmBox("Kamera entfernen?", `„${cam.name}“ wird entfernt. Vorhandene Aufnahmen bleiben auf dem NAS.`, "Kamera entfernen", async () => { await api(`cameras/${cam.id}`, "DELETE"); await refresh(); renderCams(); }); };
   }

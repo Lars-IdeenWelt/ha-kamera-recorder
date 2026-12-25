@@ -18,6 +18,22 @@ Die Aufnahmen liegen als MP4 unter `Kamera-Aufnahmen/<Kamera>/<Datum>/`.
 | Kamera mit Videostream in Home Assistant | „Kamera aus Home Assistant“, Übertragung „Automatisch“ |
 | Akku- und Cloud-Kamera (Ring, Blink, Nest) | Zusätzlich „Nur bei Auslösung verbinden“ und den Bewegungsmelder der Kamera auswählen |
 
+## Kameras steuern
+
+Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Karte. Pfeile und Zoom gedrückt halten, beim Loslassen hält die Kamera an.
+
+| Kamera | Einstellung unter *Bearbeiten* | Möglich |
+|---|---|---|
+| Reolink, in Home Assistant eingebunden | „Kamera aus Home Assistant“: nichts nötig. „IP-Kamera direkt“: bei *Kamera steuern* „Über die Kamera in Home Assistant“ wählen | Schwenken, Zoom, Positionen, Licht, Sirene, Verfolgen |
+| ONVIF-Kamera direkt | *Kamera steuern* „Direkt über ONVIF“. Die ONVIF-Suche stellt das selbst ein | Schwenken, Zoom, Positionen |
+| ONVIF-Kamera, in Home Assistant eingebunden | nichts nötig | Schwenken, Zoom |
+
+- Angezeigt wird nur, was die Kamera meldet. Bei der ONVIF-Integration von Home Assistant ist das nicht erkennbar, dort erscheinen die Pfeile immer. Hat die Kamera keinen Motor, *Steuerung im Livebild zeigen* ausschalten.
+- **Reolink-Zoom fehlt?** In Home Assistant beim Gerät die deaktivierten Tasten „PTZ zoom in“ und „PTZ zoom out“ aktivieren.
+- **Positionen** legst du in der App des Kameraherstellers an.
+- **Bewegungserkennung:** Beim Steuern und einige Sekunden danach löst Bewegung im Bild keine Aufnahme aus. Bewegungsmelder lösen weiter aus. Schwenkt die Kamera von selbst, etwa beim automatischen Verfolgen, kann das als Bewegung zählen.
+- **Ausgeblendete Bereiche** gelten für die Bildposition und wandern beim Schwenken nicht mit.
+
 ## Personen, Fahrzeuge und Tiere erkennen
 
 Unter *Bearbeiten → Nur auslösen bei* auswählen. Gezählt wird nur, was sich im bewegten Bereich befindet: Ein geparktes Auto löst nichts aus. Die Auswertung läuft auf deinem Gerät, es gehen keine Bilder ins Internet. Kleine, weit entfernte oder nachts schlecht sichtbare Objekte können übersehen werden. Wo nichts fehlen darf, besser jede Bewegung aufnehmen.
@@ -77,7 +93,7 @@ Vor dem Deinstallieren der App die Karte aus dem Dashboard, den Eintrag unter *E
 
 ## Freigabe für Familie und Wandtablet
 
-Unter *Einstellungen → Freigabe für Familie und Tablet* wählst du Benutzer und Kameras aus. Diese Benutzer sehen Bilder, Livebild und ob gerade aufgenommen wird. Aufnahmen, Einstellungen und Löschen bleiben Administratoren vorbehalten. Neue Kameras sind nie automatisch freigegeben.
+Unter *Einstellungen → Freigabe für Familie und Tablet* wählst du Benutzer und Kameras aus. Diese Benutzer sehen Bilder, Livebild und ob gerade aufgenommen wird. Aufnahmen, Einstellungen und Löschen bleiben Administratoren vorbehalten. Neue Kameras sind nie automatisch freigegeben. Mit „Diese Kameras auch steuern lassen“ dürfen sie zusätzlich schwenken, zoomen, Positionen anfahren und das Licht schalten, aber nicht die Sirene.
 
 - **Wandtablet:** Lege dafür einen eigenen Benutzer ohne Adminrechte an.
 - **Seitenleiste:** Der Eintrag „Kameras“ erscheint bei allen Benutzern. Ohne Freigabe sehen sie dort nur einen Hinweis. Jeder kann ihn in seinem Profil ausblenden.

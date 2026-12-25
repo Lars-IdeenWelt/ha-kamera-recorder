@@ -13,6 +13,7 @@ Nimmt deine Kameras auf ein NAS auf: bei Bewegung im Bild, durch einen Bewegungs
 - **Viele Kameraarten:** IP-Kameras (RTSP/ONVIF) und Kameras, die schon in Home Assistant eingebunden sind, auch Cloud-Kameras
 - **Aufnahme bei Bewegung**, auf Wunsch nur bei Personen, Fahrzeugen oder Tieren. Die Erkennung läuft auf deinem Gerät, ohne Cloud
 - **Vorlauf:** Das Video beginnt schon einige Sekunden vor der Bewegung
+- **Kameras steuern:** Schwenken, Zoomen und Positionen bei Reolink- und ONVIF-Kameras, bei Reolink auch Licht und Sirene
 - **Speichern auf dem NAS** mit automatischem Aufräumen. Ist das NAS nicht erreichbar, wird zwischengespeichert
 - **Scharfschalten** nach Zeitplan, Alarmanlage oder Schalter
 - **Benachrichtigung** mit Bild aufs Handy
@@ -53,6 +54,12 @@ Alle Ereignisse eines Tages auf einen Blick.
 Empfindlichkeit wählen, Objekte festlegen und Bereiche ausblenden, die nichts auslösen sollen.
 
 <img src="bilder/bearbeiten.png" alt="Fenster Kamera bearbeiten" width="560">
+
+### Kamera steuern
+
+Pfeile gedrückt halten, gespeicherte Positionen mit einem Tippen anfahren. Geht auch in der Dashboard-Karte.
+
+<img src="bilder/steuerung.png" alt="Livebild mit Pfeilen, Zoom, Positionen und Licht" width="640">
 
 ### Dashboard-Karte
 

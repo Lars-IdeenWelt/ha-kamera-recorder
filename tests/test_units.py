@@ -1,4 +1,5 @@
 """Schnelle Tests ohne Kamera: python -m unittest discover tests"""
+import asyncio
 import base64
 import hashlib
 import json
@@ -11,6 +12,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree as ET
 
 TMP = Path(tempfile.mkdtemp())
 for name in ("DATA", "BUFFER", "MEDIA", "SHARE"):
@@ -22,7 +24,7 @@ import numpy as np  # noqa: E402
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from recorder import card, config, ff, motion, objects, storage  # noqa: E402
+from recorder import card, config, control, ff, motion, objects, storage  # noqa: E402
 from recorder import web as web_module  # noqa: E402
 from recorder.web import Server  # noqa: E402
 from recorder.camera import CameraWorker, in_schedule  # noqa: E402
@@ -209,12 +211,34 @@ class AccessRights(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(checked, 80)
 
     async def test_viewer_sees_only_shared_cameras(self):
-        self.assertEqual(json.loads((await self.get("/api/card", "tablet"))[1]), [{"id": "garten"}])
+        self.assertEqual(json.loads((await self.get("/api/card", "tablet"))[1]), [{"id": "garten", "steerable": False}])
         self.assertEqual(len(json.loads((await self.get("/api/card", "admin"))[1])), 2)
         for path in ("snapshot", "live"):
             self.assertEqual((await self.get(f"/api/cameras/bad/{path}", "tablet"))[0], 403)
         self.assertIn("viewer.js", (await self.get("/", "tablet"))[1])
         self.assertIn("app.js", (await self.get("/", "chef"))[1])
+
+    async def test_steering_needs_extra_permission(self):
+        self.server.store.put_camera("garten", {"control": "onvif"})
+        fake = mock.AsyncMock()
+        fake.info.return_value = {"switches": [{"id": "siren"}, {"id": "floodlight"}]}
+        self.server.controllers.update({"garten": fake, "bad": fake})
+
+        async def post(cam, user, **body):
+            r = await self.client.post(f"/api/cameras/{cam}/control", headers={"X-Remote-User-Id": user}, json=body)
+            return r.status
+        self.assertEqual(await post("garten", "tablet", action="stop"), 403)
+        self.assertFalse(json.loads((await self.get("/api/card", "tablet"))[1])[0]["steerable"])
+        self.server.store.update_settings({"viewer_control": True})
+        self.assertTrue(json.loads((await self.get("/api/card", "tablet"))[1])[0]["steerable"])
+        self.assertEqual(await post("garten", "tablet", action="move", value="left"), 200)
+        self.assertEqual(await post("garten", "tablet", action="switch", value="siren", on=True), 403)
+        self.assertEqual(await post("garten", "admin", action="switch", value="siren", on=True), 200)
+        self.assertEqual(await post("bad", "tablet", action="stop"), 403)
+        self.assertEqual(await post("garten", "gast", action="stop"), 403)
+        self.assertEqual(await post("garten", "admin", action="quatsch"), 400)
+        info = json.loads((await self.get("/api/cameras/garten/control", "tablet"))[1])
+        self.assertEqual([x["id"] for x in info["switches"]], ["floodlight"])
 
     async def test_missing_or_duplicate_identity_is_refused(self):
         for ids in ((), ("tablet", "admin"), ("admin", "admin")):
@@ -236,6 +260,163 @@ class AccessRights(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([u["id"] for u in await self.server.access.candidates()], ["gast", "tablet"])
         self.server.store.delete_camera("garten")
         self.assertEqual(self.server.store.settings["viewer_cameras"], [])
+
+
+class Steering(unittest.IsolatedAsyncioTestCase):
+    CAM = {**config.CAMERA, "id": "c", "name": "C"}
+
+    def home(self, entries, states, version="2026.12.1"):
+        ha = mock.Mock(states={k: {"state": v[0], "attributes": v[1]} for k, v in states.items()})
+        ha.state = lambda e: (ha.states.get(e) or {}).get("state")
+        self.calls = []
+
+        async def command(kind, wait=30, **data):
+            if kind == "config/entity_registry/list":
+                return entries
+            if kind == "get_config":
+                return {"version": version}
+            entity = data["service_data"].pop("entity_id")
+            self.calls.append((data["service"], entity, data["service_data"]))
+        ha.command = command
+        return ha
+
+    @staticmethod
+    def entry(entity, uid, platform="reolink", off=None):
+        return {"entity_id": entity, "unique_id": uid, "platform": platform, "disabled_by": off}
+
+    def reolink(self, zoom_off=False):
+        e, keys = self.entry, ("left", "right", "up", "down", "stop")
+        entries = [e("camera.hof", "MAC_0_sub"), e("camera.tor", "MAC_1_main"),
+                   *(e(f"button.hof_{k}", f"MAC_0_ptz_{k}") for k in keys),
+                   e("button.hof_zoom_in", "MAC_0_ptz_zoom_in", off="integration"),
+                   e("button.tor_left", "MAC_1_ptz_left"), e("light.tor", "MAC_1_floodlight"),
+                   e("select.hof", "MAC_0_ptz_preset"), e("light.hof", "MAC_0_floodlight"), e("siren.hof", "MAC_0_siren")]
+        if not zoom_off:
+            entries.append(e("number.hof_zoom", "MAC_0_zoom"))
+        states = {e["entity_id"]: ("unknown", {}) for e in entries}
+        states.update({"select.hof": ("Tor", {"options": ["Tor", "Weg"]}), "light.hof": ("on", {}),
+                       "number.hof_zoom": ("30", {"min": 0, "max": 32}), "siren.hof": ("unavailable", {})})
+        return self.home(entries, states)
+
+    async def test_reolink_uses_only_own_channel(self):
+        c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.hof"}, self.reolink())
+        info = await c.info()
+        self.assertTrue(info["move"] and info["zoom"])
+        self.assertEqual([p["name"] for p in info["presets"]], ["Tor", "Weg"])
+        self.assertEqual(info["switches"], [{"id": "floodlight", "name": "Licht", "on": True}])
+        await c.move("left")
+        await c.move("left")  # Lebenszeichen, kein zweiter Befehl
+        await c.stop()
+        await c.move("zoom_in")
+        await c.preset("Weg")
+        await c.switch("floodlight", False)
+        self.assertEqual([x[:2] for x in self.calls], [
+            ("press", "button.hof_left"), ("press", "button.hof_stop"), ("set_value", "number.hof_zoom"),
+            ("press", "button.hof_stop"), ("select_option", "select.hof"), ("turn_off", "light.hof")])
+        self.assertEqual(self.calls[2][2], {"value": 32})
+        await c.close()
+
+    async def test_reolink_hints(self):
+        c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.hof"}, self.reolink(zoom_off=True))
+        self.assertIn("zoom in", (await c.info())["hint"])
+        c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.x"},
+                               self.home([self.entry("camera.x", "1", "ring")], {}))
+        info = await c.info()
+        self.assertFalse(info["move"])
+        self.assertIn("Reolink", info["hint"])
+
+    async def test_onvif_integration_old_and_new(self):
+        for version, sent, duration in (("2026.12.0", 1, 0), ("2025.12.0", 2, 1)):
+            ha = self.home([self.entry("camera.o", "x#1", "onvif")], {}, version)
+            c = control.Controller({**self.CAM, "control": "ha", "control_entity": "camera.o"}, ha)
+            await c.info()
+            await c.move("up")
+            await c.move("up")
+            await c.stop()
+            self.assertEqual(len(self.calls), sent + 1)
+            self.assertEqual(self.calls[0][2]["tilt"], "UP")
+            self.assertEqual(self.calls[0][2]["continuous_duration"], duration)
+            self.assertEqual(self.calls[-1][2], {"move_mode": "Stop"})
+            await c.close()
+
+    async def test_watchdog_stops_and_retries(self):
+        c, quiet = control.Controller(self.CAM, None, lambda s: quiet.append(s)), []
+        c.backend = mock.AsyncMock(repeat=False)
+        c.backend.stop.side_effect = [OnvifError("weg"), None]
+        with mock.patch.object(control, "HOLD", 0.2):
+            await c.move("left")
+            await asyncio.sleep(0.1)
+            c.backend.stop.assert_not_awaited()
+            await asyncio.sleep(0.4)
+        self.assertEqual(c.backend.stop.await_count, 2)
+        self.assertTrue(quiet)
+
+    async def test_lost_answer_still_stops(self):
+        c = control.Controller(self.CAM, None)
+        c.backend = mock.AsyncMock(repeat=False)
+        c.backend.start.side_effect = OnvifError("keine Antwort")
+        with self.assertRaises(OnvifError):
+            await c.move("left")
+        await c.close()
+        c.backend.stop.assert_awaited_once()
+
+    async def test_direct_onvif(self):
+        seen, ns = [], 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:t="http://www.onvif.org/ver10/schema"'
+
+        async def handle(request):
+            root = ET.fromstring(await request.text())
+            cmd = list(root)[-1][0]
+            name = cmd.tag.split("}")[1]
+            port = request.url.port
+            inner = {
+                "GetCapabilities": f"<t:Media><t:XAddr>http://1.1.1.1:{port}/onvif/media</t:XAddr></t:Media>"
+                                   "<t:PTZ><t:XAddr>http://1.1.1.1/onvif/ptz</t:XAddr></t:PTZ>",
+                "GetProfiles": '<t:Profiles token="fest"/><t:Profiles token="p&amp;1"><t:PTZConfiguration>'
+                               "<t:DefaultContinuousPanTiltVelocitySpace>x</t:DefaultContinuousPanTiltVelocitySpace>"
+                               "</t:PTZConfiguration></t:Profiles>",
+                "GetPresets": '<t:Preset token="1"><t:Name>Tor</t:Name></t:Preset><t:Preset token="2"/>',
+            }.get(name, "")
+            if request.path == "/onvif/ptz":
+                vec = [e.attrib for e in cmd.iter() if e.attrib]
+                seen.append((name, cmd[0].text, vec or [e.text for e in cmd[1:]]))
+            return web.Response(text=f"<s:Envelope {ns}><s:Body>{inner}</s:Body></s:Envelope>")
+
+        app = web.Application()
+        app.router.add_post("/onvif/{x}", handle)
+        async with TestServer(app) as srv:
+            c = control.Controller({**self.CAM, "control": "onvif", "onvif_port": srv.port,
+                                    "url": "rtsp://a:b%40c@127.0.0.1:554/x"}, None)
+            self.assertEqual(c.backend.client.password, "b@c")
+            info = await c.info()
+            self.assertEqual((info["move"], info["zoom"]), (True, False))
+            self.assertEqual(info["presets"], [{"id": "1", "name": "Tor"}, {"id": "2", "name": "Position 2"}])
+            await c.move("left")
+            await c.move("zoom_in")
+            await c.stop()
+            await c.preset("2")
+            await c.close()
+        self.assertEqual(seen[1:], [
+            ("ContinuousMove", "p&1", [{"x": "-0.5", "y": "0.0"}]), ("Stop", "p&1", ["true", "true"]),
+            ("ContinuousMove", "p&1", [{"x": "0.5"}]), ("Stop", "p&1", ["true", "true"]),
+            ("GotoPreset", "p&1", ["2"])])
+
+    def test_config(self):
+        store = config.Store(Path(tempfile.mkdtemp()) / "c.json")
+        base = {"name": "x", "url": "rtsp://1.1.1.1/x"}
+        for bad in ({"control": "ha"}, {"control": "ha", "control_entity": "light.x"}, {"control": "x"}, {"onvif_port": 0}):
+            with self.assertRaises(config.Invalid):
+                store.put_camera(None, {**base, **bad})
+        self.assertFalse(control.available(store.put_camera(None, base)))
+        self.assertTrue(control.available(store.put_camera(None, {**base, "control": "onvif", "onvif_port": 8000})))
+
+    def test_detector_relearns_after_steering(self):
+        d = motion.MotionDetector(5, [])
+        frame = lambda v: bytes([v]) * motion.FRAME_BYTES  # noqa: E731
+        for _ in range(15):
+            d.feed(frame(50))
+        d.reset()
+        half = bytes([200]) * (motion.FRAME_BYTES // 2) + bytes([20]) * (motion.FRAME_BYTES // 2)
+        self.assertFalse(any(d.feed(half) for _ in range(30)))
 
 
 class DashboardCard(unittest.IsolatedAsyncioTestCase):

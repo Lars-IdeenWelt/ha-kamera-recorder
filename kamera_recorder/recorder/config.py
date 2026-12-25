@@ -31,6 +31,7 @@ SETTINGS = {
     "summary": True,
     "viewers": [],  # Benutzer ohne Adminrechte, die zusehen dürfen
     "viewer_cameras": [],  # und zwar nur bei diesen Kameras
+    "viewer_control": False,  # und dürfen sie auch bewegen
 }
 
 CAMERA = {
@@ -40,6 +41,10 @@ CAMERA = {
     "ha_mode": "auto",  # auto | stream | snapshot
     "url": "",
     "sub_url": "",
+    "control": "none",  # none | onvif | ha, nur für type=rtsp
+    "control_entity": "",  # Kamera in Home Assistant, über die gesteuert wird
+    "onvif_port": 80,
+    "ha_control": True,  # für type=ha
     "enabled": True,
     "on_demand": False,
     "audio": True,
@@ -66,10 +71,11 @@ CAMERA = {
 LIMITS = {
     "retention_days": (0, 3650), "max_gb": (0, 100000), "min_free_gb": (0, 100000),
     "pending_gb": (0, 1000), "notify_cooldown": (0, 86400),
-    "sensitivity": (1, 10), "pre": (0, 30), "post": (3, 300), "max_clip": (30, 1800),
+    "sensitivity": (1, 10), "pre": (0, 30), "post": (3, 300), "max_clip": (30, 1800), "onvif_port": (1, 65535),
 }
 CHOICES = {
     "type": ("rtsp", "ha"),
+    "control": ("none", "onvif", "ha"),
     "ha_mode": ("auto", "stream", "snapshot"),
     "arm": ("always", "away", "alarm", "entity"),
 }
@@ -176,6 +182,9 @@ class Store:
                 raise Invalid("Bitte eine Kamera aus Home Assistant auswählen")
         elif not STREAM_URL.match(cam["url"]):
             raise Invalid("Die Stream-Adresse muss mit rtsp:// oder http:// beginnen")
+        if cam["type"] == "rtsp" and cam["control"] == "ha" and not (
+                ENTITY.match(cam["control_entity"]) and cam["control_entity"].startswith("camera.")):
+            raise Invalid("Bitte die Kamera auswählen, über die gesteuert wird")
         if cam["sub_url"] and not STREAM_URL.match(cam["sub_url"]):
             raise Invalid("Die Adresse des Nebenstreams ist ungültig")
         if not all(isinstance(s, str) and ENTITY.match(s) for s in cam["sensors"]):

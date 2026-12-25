@@ -64,11 +64,11 @@ button{font:inherit;border:0;cursor:pointer}
 .msg{padding:20px 16px;color:var(--secondary-text-color)}
 :focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}
 [hidden]{display:none!important}
-dialog{border:0;padding:0;background:#000;color:#fff;width:min(1200px,96vw);max-height:96dvh;border-radius:12px;overflow:hidden}
+dialog{border:0;padding:0;background:#000;color:#fff;width:min(1200px,96vw);max-height:96dvh;border-radius:12px;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.8)}
 .bar{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 16px}
 .bar button{background:none;color:#fff;font-size:20px;width:44px;height:44px}
-.big{position:relative;aspect-ratio:16/9;max-height:82dvh;width:100%}.big img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.big{position:relative;aspect-ratio:16/9;max-height:82dvh;width:100%}.big img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.big.steer{max-height:62dvh}
 @media (prefers-reduced-motion:reduce){.stage .tile{transition:none}}`;
 
 class Card extends HTMLElement {
@@ -220,12 +220,24 @@ class Card extends HTMLElement {
     const dlg = this.shadowRoot.querySelector("dialog"), cam = this.data.find(x => x.id === id), t = this.tiles.get(id);
     if (!cam) return;
     dlg.setAttribute("aria-label", `Livebild ${cam.name}`);
-    dlg.innerHTML = `<div class="bar"><span>${esc(cam.name)}</span><button type="button" aria-label="Schließen">✕</button></div><div class="big"><span class="none">Livebild wird geladen …</span><img alt="" ${t && !t.snap.hidden ? `src="${esc(t.snap.src)}"` : "hidden"}><img class="live" alt="Livebild ${esc(cam.name)}" src="${link.base}api/cameras/${esc(id)}/live?t=${Date.now()}"></div>`;
+    dlg.innerHTML = `<div class="bar"><span>${esc(cam.name)}</span><button type="button" aria-label="Schließen">✕</button></div><div class="big${cam.steerable ? " steer" : ""}"><span class="none">Livebild wird geladen …</span><img alt="" ${t && !t.snap.hidden ? `src="${esc(t.snap.src)}"` : "hidden"}><img class="live" alt="Livebild ${esc(cam.name)}" src="${link.base}api/cameras/${esc(id)}/live?t=${Date.now()}"></div><div class="ctlbox"></div>`;
+    if (cam.steerable) this.steer(dlg, id);
     dlg.querySelector("button").onclick = () => dlg.close();
     dlg.querySelector(".live").onerror = e => { e.target.hidden = true; };
     dlg.showModal();
   }
 }
+
+/* Das Bedienfeld kommt aus der App selbst, so passt es immer zu ihrer Version */
+Card.prototype.steer = async function (dlg, id) {
+  const box = dlg.querySelector(".ctlbox"), url = new URL(link.base, location.href);
+  try {
+    const {mount} = await import(new URL("static/control.js", url));
+    if (!box.isConnected) return;
+    const stop = await mount(box, new URL(`api/cameras/${encodeURIComponent(id)}/control`, url));
+    if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
+  } catch { box.textContent = "Die Steuerung konnte nicht geladen werden."; }
+};
 
 class Editor extends HTMLElement {
   setConfig(config) { this.config = {...config}; if (!this.drawn) this.draw(); else this.sync(); }

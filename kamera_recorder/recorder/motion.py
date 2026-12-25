@@ -35,6 +35,12 @@ class MotionDetector:
         self.regions: deque = deque(maxlen=60 * FPS)  # (Zeit, bewegter Bereich)
         self.level = 0.0  # 1.0 = Auslöseschwelle
 
+    def reset(self) -> None:
+        """Hintergrund neu lernen, etwa nachdem die Kamera geschwenkt wurde."""
+        self.bg = None
+        self.seen = self.hits = 0
+        self.level = 0.0
+
     def feed(self, raw: bytes) -> bool:
         frame = (np.frombuffer(raw, np.uint8).reshape(BH, HEIGHT // BH, BW, WIDTH // BW)
                  .mean(axis=(1, 3), dtype=np.float32))

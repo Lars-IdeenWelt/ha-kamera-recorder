@@ -61,6 +61,7 @@ class CameraWorker:
         self.record_error = ""
         self.detector = MotionDetector(cfg["sensitivity"], cfg["mask"]) if cfg["motion"] else None
         self.last_motion = 0.0
+        self.quiet_until = 0.0  # solange die Kamera gesteuert wird, zählt Bildbewegung nicht
         self.last_pulse = 0.0
         self.seen_objects: dict[str, float] = {}  # Objektart -> zuletzt erkannt
         self.object_since = 0.0  # Beginn der Bewegung, in der ein Objekt erkannt wurde
@@ -234,7 +235,10 @@ class CameraWorker:
     async def _read_frames(self, proc) -> None:
         try:
             while True:
-                if self.detector.feed(await proc.stdout.readexactly(FRAME_BYTES)):
+                frame = await proc.stdout.readexactly(FRAME_BYTES)
+                if time.time() < self.quiet_until:
+                    self.detector.reset()
+                elif self.detector.feed(frame):
                     self.last_motion = time.time()
         except asyncio.IncompleteReadError:
             self.detector.level = 0.0
@@ -573,6 +577,9 @@ class CameraWorker:
                 await self.ha.notify(service, self.cfg["name"], text, data)
             except HAError as err:
                 self.log.warning("Benachrichtigung über %s fehlgeschlagen: %s", service, err)
+
+    def quiet(self, seconds: float) -> None:
+        self.quiet_until = max(self.quiet_until, time.time() + seconds)
 
     # --- Anzeige ----------------------------------------------------------------------------------------
     async def snapshot(self) -> bytes:

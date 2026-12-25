@@ -33,8 +33,15 @@ async function load() {
     if (!dlg.open && !img.dataset.busy) { img.dataset.busy = "1"; img.src = `api/cameras/${c.id}/snapshot?t=${Date.now()}`; }
   }
 }
+async function steer(box, id) {
+  const {mount} = await import("./control.js");
+  if (!box.isConnected) return;
+  const stop = await mount(box, `api/cameras/${id}/control`);
+  if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
+}
 function live(c) {
-  dlg.innerHTML = `<div class="head"><h2>${esc(c.name)}</h2><button aria-label="Schließen">✕</button></div><img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}">`;
+  dlg.innerHTML = `<div class="head"><h2>${esc(c.name)}</h2><button aria-label="Schließen">✕</button></div><img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}"><div id="ctl"></div>`;
+  if (c.steerable) steer($("#ctl"), c.id);
   $("button", dlg).onclick = () => dlg.close();
   dlg.showModal();
 }

@@ -18,6 +18,7 @@ MAX_STALE = 600  # Reserve, falls Home Assistant gerade nicht antwortet
 # Alles, was hier nicht steht, ist nur für Administratoren
 EVERYONE = {"/", "/static"}
 VIEWER = {"/api/card", "/api/cameras/{id}/snapshot", "/api/cameras/{id}/live"}
+CONTROL = "/api/cameras/{id}/control"  # nur mit der Einstellung „viewer_control“
 
 
 class Access:
@@ -66,6 +67,10 @@ class Access:
             return
         resource = request.match_info.route.resource
         path = resource.canonical if resource else ""
+        if role == "viewer" and path == CONTROL and request.method in ("GET", "POST"):
+            settings = self._settings()
+            if settings["viewer_control"] and request.match_info["id"] in settings["viewer_cameras"]:
+                return
         if request.method in ("GET", "HEAD"):
             if path in EVERYONE:
                 return

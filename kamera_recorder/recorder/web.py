@@ -15,9 +15,10 @@ from . import card, ff
 from .access import Access
 from .camera import CameraWorker
 from .daily import Daily, day_range
+from .control import Controller, available
 from .config import MEDIA, SHARE, Invalid, Store
 from .ha import HAError, HomeAssistant
-from .onvif import OnvifError, find_streams
+from .onvif import Onvif, OnvifError
 from .sensors import Publisher, is_own
 from .storage import Storage, StorageError
 
@@ -37,7 +38,10 @@ async def guard(request: web.Request, handler):
     except PermissionError as err:
         return web.json_response({"error": str(err)}, status=403)
     try:
-        return await handler(request)
+        resp = await handler(request)
+        if request.path.startswith("/static/"):  # nach einem Update nie alte Skripte verwenden
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
     except (Invalid, OnvifError, StorageError, HAError, ff.FFError) as err:
         return web.json_response({"error": str(err)}, status=400)
     except json.JSONDecodeError:
@@ -54,6 +58,7 @@ class Server:
         self.daily = Daily(self.storage, self.workers, lambda: self.store.settings, self.store.cameras)
         self.access = Access(self.ha, lambda: self.store.settings)
         self.snapshots: dict[str, tuple[float, bytes]] = {}
+        self.controllers: dict[str, Controller] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.config_lock = asyncio.Lock()
         self.ha.on_change = self._state_changed
@@ -69,7 +74,10 @@ class Server:
             worker.start()
 
     async def _stop(self, cam_id: str) -> None:
-        if worker := self.workers.pop(cam_id, None):
+        worker, control = self.workers.pop(cam_id, None), self.controllers.pop(cam_id, None)
+        if control:
+            await control.close()
+        if worker:
             await worker.stop()
 
     async def lifespan(self, app: web.Application):
@@ -84,6 +92,7 @@ class Server:
         tasks += [asyncio.create_task(self.publisher.run()), asyncio.create_task(self.daily.run())]
         tasks.append(asyncio.create_task(card.refresh(self.ha)))
         yield
+        await asyncio.gather(*(c.close() for c in self.controllers.values()), return_exceptions=True)
         # Laufende Aufnahmen werden beim nächsten Start fertiggestellt
         await asyncio.gather(*(w.stop(finish=False) for w in self.workers.values()), self.publisher.close())
         for task in tasks:
@@ -111,6 +120,8 @@ class Server:
             web.post("/api/cameras/{id}/record", self.record),
             web.get("/api/cameras/{id}/snapshot", self.snapshot),
             web.get("/api/cameras/{id}/live", self.live),
+            web.get("/api/cameras/{id}/control", self.control_info),
+            web.post("/api/cameras/{id}/control", self.control),
             web.get("/api/recordings", self.recordings),
             web.get("/api/recordings/{rec}/video", self.video),
             web.get("/api/recordings/{rec}/thumb", self.thumb),
@@ -133,13 +144,16 @@ class Server:
             "storage": {"ok": self.storage.ok, "error": self.storage.error, "free": self.storage.free,
                         "total": self.storage.total, "pending": pending},
             "summary": {"busy": self.daily.busy, "error": self.daily.error},
-            "cameras": [{**Store.public(c), "status": self.workers[c["id"]].status()
+            "cameras": [{**Store.public(c), "steerable": available(c), "status": self.workers[c["id"]].status()
                          if c["id"] in self.workers else None} for c in self.store.cameras.values()],
         })
 
     async def card(self, request):
-        allowed = self.store.cameras if request["role"] == "admin" else self.store.settings["viewer_cameras"]
-        return web.json_response([self.workers[c].card() for c in self.store.cameras
+        admin = request["role"] == "admin"
+        allowed = self.store.cameras if admin else self.store.settings["viewer_cameras"]
+        steer = admin or self.store.settings["viewer_control"]
+        return web.json_response([{**self.workers[c].card(), "steerable": steer and available(self.store.cameras[c])}
+                                  for c in self.store.cameras
                                   if c in self.workers and c in allowed],
                                  headers={"Cache-Control": "no-store"})
 
@@ -218,8 +232,13 @@ class Server:
             raise Invalid("Der Port muss eine Zahl sein") from None
         if not host or not all(c.isalnum() or c in ".-_" for c in host):
             raise Invalid("Bitte die IP-Adresse der Kamera eingeben")
-        return web.json_response(await find_streams(
-            host, port, str(data.get("user", "")), str(data.get("password", ""))))
+        async with Onvif(host, port, str(data.get("user", "")), str(data.get("password", ""))) as cam:
+            streams = await cam.streams()
+            try:
+                ptz = bool(await cam.ptz())
+            except OnvifError:
+                ptz = False
+        return web.json_response({"streams": streams, "ptz": ptz})
 
     # --- Kameras ---------------------------------------------------------------------------
     def _camera(self, request) -> dict:
@@ -250,6 +269,44 @@ class Server:
         if worker is None:
             raise Invalid("Die Kamera ist ausgeschaltet")
         worker.record(bool((await request.json()).get("on")))
+        return web.json_response({"ok": True})
+
+    # --- Steuerung -------------------------------------------------------------------------
+    def _controller(self, request) -> Controller:
+        cam = self._camera(request)
+        worker = self.workers.get(cam["id"])
+        if worker is None:
+            raise Invalid("Die Kamera ist ausgeschaltet")
+        if not available(cam):
+            raise Invalid("Für diese Kamera ist keine Steuerung eingerichtet")
+        if cam["id"] not in self.controllers:
+            self.controllers[cam["id"]] = Controller(cam, self.ha, worker.quiet)
+        return self.controllers[cam["id"]]
+
+    async def control_info(self, request):
+        info = await self._controller(request).info()
+        if request["role"] != "admin":
+            info["switches"] = [s for s in info["switches"] if s["id"] != "siren"]
+        return web.json_response(info, headers={"Cache-Control": "no-store"})
+
+    async def control(self, request):
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise Invalid("Ungültige Anfrage")
+        control = self._controller(request)
+        action, value = data.get("action"), str(data.get("value", ""))
+        if action == "move":
+            await control.move(value)
+        elif action == "stop":
+            await control.stop()
+        elif action == "preset":
+            await control.preset(value)
+        elif action == "switch":
+            if value == "siren" and request["role"] != "admin":
+                return web.json_response({"error": "Die Sirene dürfen nur Administratoren schalten"}, status=403)
+            await control.switch(value, bool(data.get("on")))
+        else:
+            raise Invalid("Unbekannter Befehl")
         return web.json_response({"ok": True})
 
     async def snapshot(self, request):

@@ -100,11 +100,19 @@ function loadPics() {
 }
 function live(c) {
   if (!c.status) return;
-  open(`${head(c.name)}<img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}"><div class="pad"><p class="mute" id="livehint">Das Livebild wird geladen. Je nach Kamera dauert das einige Sekunden.</p></div>`, true);
+  open(`${head(c.name)}<img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}"><div class="pad"><p class="mute" id="livehint">Das Livebild wird geladen. Je nach Kamera dauert das einige Sekunden.</p></div><div id="ctl"></div>`, true);
+  if (c.steerable) steer($("#ctl"), c.id);
   const img = $(".live"), hint = $("#livehint");
   img.onload = () => hint.hidden = true;
   img.onerror = () => { hint.hidden = false; hint.textContent = "Das Livebild ist nicht verfügbar."; };
   dlg.addEventListener("close", () => { img.src = ""; }, {once: true});
+}
+
+async function steer(box, id) {
+  const {mount} = await import("./control.js");
+  if (!box.isConnected) return;
+  const stop = await mount(box, `api/cameras/${id}/control`);
+  if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
 }
 
 /* --- Kamera bearbeiten --- */
@@ -115,7 +123,7 @@ const ents = (list, cur) => { const l = list.map(e => [e.id, `${e.name} (${e.id}
 
 async function editCam(cam) {
   const o = await api("options");
-  const c = cam || {name: "", type: o.cameras.length ? "ha" : "rtsp", entity_id: "", ha_mode: "auto", url: "", sub_url: "", enabled: true, on_demand: false, audio: true, continuous: false, motion: true, sensitivity: 5, mask: [], objects: [], linked: [], timelapse: false, sensors: [], pre: 5, post: 15, max_clip: 300, arm: "always", arm_entity: "", schedule: false, days: [0, 1, 2, 3, 4, 5, 6], from: "22:00", to: "06:00", notify: true};
+  const c = cam || {name: "", type: o.cameras.length ? "ha" : "rtsp", entity_id: "", ha_mode: "auto", url: "", sub_url: "", control: "none", control_entity: "", onvif_port: 80, ha_control: true, enabled: true, on_demand: false, audio: true, continuous: false, motion: true, sensitivity: 5, mask: [], objects: [], linked: [], timelapse: false, sensors: [], pre: 5, post: 15, max_clip: 300, arm: "always", arm_entity: "", schedule: false, days: [0, 1, 2, 3, 4, 5, 6], from: "22:00", to: "06:00", notify: true};
   const likely = s => c.sensors.includes(s.id) ? 0 : ["motion", "occupancy", "presence", "moving"].includes(s.cls) ? 1 : ["door", "window", "opening", "sound", "doorbell"].includes(s.cls) ? 2 : 3;
   const sensors = [...o.sensors, ...c.sensors.filter(s => !o.sensors.some(x => x.id === s)).map(s => ({id: s, name: s + " (nicht gefunden)", cls: ""}))].sort((a, b) => likely(a) - likely(b));
   open(`${head(cam ? "Kamera bearbeiten" : "Kamera hinzufügen")}<form id="cf">
@@ -125,6 +133,7 @@ async function editCam(cam) {
     <div data-if="type=ha">
       ${field("Kamera", `<select name="entity_id">${ents(o.cameras, c.entity_id)}</select>`)}
       ${field("Übertragung", `<select name="ha_mode">${opts([["auto", "Automatisch"], ["stream", "Immer Videostream"], ["snapshot", "Einzelbilder, etwa 1 Bild pro Sekunde"]], c.ha_mode)}</select>`, "Automatisch nimmt den Videostream und wechselt zu Einzelbildern, wenn die Kamera keinen anbietet.")}
+      ${check("ha_control", c.ha_control, "Steuerung im Livebild zeigen", "Schwenken, Zoomen, Positionen, Licht und Sirene, soweit die Kamera es kann. Für Kameras der Integrationen Reolink und ONVIF.")}
     </div>
     <div data-if="type=rtsp">
       <details><summary>Adresse automatisch suchen (ONVIF)</summary>
@@ -133,6 +142,9 @@ async function editCam(cam) {
         <button type="button" id="of">Streams suchen</button> <span class="mute" id="os"></span></details>
       ${field("Stream-Adresse", `<input name="url" value="${esc(c.url)}" placeholder="rtsp://benutzer:passwort@192.168.1.50:554/stream1" autocomplete="off">`)}
       ${field("Nebenstream für die Bewegungserkennung (optional)", `<input name="sub_url" value="${esc(c.sub_url)}" autocomplete="off">`, "Kleinere Auflösung derselben Kamera. Spart viel Rechenleistung, vor allem auf dem Raspberry Pi.")}
+      ${field("Kamera steuern", `<select name="control">${opts([["none", "Keine Steuerung"], ["onvif", "Direkt über ONVIF"], ["ha", "Über die Kamera in Home Assistant"]], c.control)}</select>`, "Bei Reolink bietet der Weg über Home Assistant zusätzlich Licht, Sirene und automatisches Verfolgen.")}
+      <div data-if="control=onvif">${field("ONVIF-Port", `<input type="number" name="onvif_port" min="1" max="65535" value="${c.onvif_port}">`, "Reolink: 8000, Tapo: 2020. Benutzername und Passwort kommen aus der Stream-Adresse.")}</div>
+      <div data-if="control=ha">${field("Kamera in Home Assistant", `<select name="control_entity">${ents(o.cameras, c.control_entity)}</select>`)}</div>
     </div>
     ${check("on_demand", c.on_demand, "Nur bei Auslösung verbinden", "Für Akku- und Cloud-Kameras wie Ring oder Blink. Ohne Vorlauf und ohne Bewegungserkennung im Bild.")}
     ${check("audio", c.audio, "Ton aufnehmen")}
@@ -180,9 +192,12 @@ async function editCam(cam) {
   $("#of").onclick = async () => {
     $("#of").disabled = true; $("#os").textContent = "Suche …";
     try {
-      const s = await api("onvif", "POST", {host: $("#oh").value, port: $("#op").value, user: $("#ou").value, password: $("#ow").value});
+      const {streams: s, ptz} = await api("onvif", "POST", {host: $("#oh").value, port: $("#op").value, user: $("#ou").value, password: $("#ow").value});
       f.elements.url.value = s[0].url; f.elements.sub_url.value = s.length > 1 ? s.at(-1).url : "";
-      $("#os").textContent = `Gefunden: ${s.map(x => `${x.width}×${x.height} ${x.codec}`).join(", ")}`;
+      f.elements.onvif_port.value = $("#op").value || 80;
+      if (ptz && val("control") === "none") f.elements.control.value = "onvif";
+      sync();
+      $("#os").textContent = `Gefunden: ${s.map(x => `${x.width}×${x.height} ${x.codec}`).join(", ")}${ptz ? ", steuerbar" : ""}`;
     } catch (e) { $("#os").textContent = e.message; }
     $("#of").disabled = false;
   };
@@ -297,9 +312,10 @@ const renderSettings = attempt(async () => {
     <button type="button" id="ci">${o.card ? "Neu installieren" : "Karte installieren"}</button>
   </section>
   <section class="card section"><h2>Freigabe für Familie und Tablet</h2>
-    <p class="mute">Diese Benutzer sehen die gewählten Kameras in der Karte und unter „Kameras“ in der Seitenleiste. Sie können nur zusehen: keine Aufnahmen, keine Einstellungen, nichts löschen.</p>
+    <p class="mute">Diese Benutzer sehen die gewählten Kameras in der Karte und unter „Kameras“ in der Seitenleiste. Sie können zusehen: keine Aufnahmen, keine Einstellungen, nichts löschen.</p>
     ${o.users.length ? `<p style="margin:12px 0 4px;font-weight:500">Wer darf zusehen?</p>${o.users.map(u => `<label class="chk"><input type="checkbox" class="vu" value="${esc(u.id)}" ${s.viewers.includes(u.id) ? "checked" : ""}><span>${esc(u.name)}</span></label>`).join("")}
-    <p style="margin:12px 0 4px;font-weight:500">Welche Kameras?</p>${state.cameras.map(c => `<label class="chk"><input type="checkbox" class="vc" value="${esc(c.id)}" ${s.viewer_cameras.includes(c.id) ? "checked" : ""}><span>${esc(c.name)}</span></label>`).join("") || `<p class="mute">Noch keine Kamera vorhanden.</p>`}`
+    <p style="margin:12px 0 4px;font-weight:500">Welche Kameras?</p>${state.cameras.map(c => `<label class="chk"><input type="checkbox" class="vc" value="${esc(c.id)}" ${s.viewer_cameras.includes(c.id) ? "checked" : ""}><span>${esc(c.name)}</span></label>`).join("") || `<p class="mute">Noch keine Kamera vorhanden.</p>`}
+    <label class="chk" style="margin-top:16px"><input type="checkbox" id="vs" ${s.viewer_control ? "checked" : ""}><span>Diese Kameras auch steuern lassen<small class="hint">Schwenken, Zoomen, Positionen und Licht. Die Sirene bleibt Administratoren vorbehalten.</small></span></label>`
     : `<p class="mute">Es gibt keine Benutzer ohne Adminrechte. Lege sie in Home Assistant an: Einstellungen → Personen, „Administrator“ dabei ausgeschaltet lassen.</p>`}
     ${s.storage_path.startsWith("/media") ? `<p class="hint">Achtung: Dein NAS ist als „Medien“ eingebunden. Darum können alle Benutzer die gespeicherten Aufnahmen in Home Assistant unter „Medien“ ansehen. Binde es als „Freigabe“ ein, wenn du das nicht möchtest.</p>` : ""}
   </section>
@@ -310,7 +326,7 @@ const renderSettings = attempt(async () => {
   <div class="bar"><button class="pri">Speichern</button></div></form>`;
   const f = $("#sf");
   const save = async () => {
-    const d = {notify_services: $$(".ns:checked", f).map(x => x.value)};
+    const d = {viewer_control: $("#vs", f)?.checked ?? s.viewer_control, notify_services: $$(".ns:checked", f).map(x => x.value)};
     if (o.users.length) { d.viewers = $$(".vu:checked", f).map(x => x.value); d.viewer_cameras = $$(".vc:checked", f).map(x => x.value); }
     for (const e of f.elements) if (e.name) d[e.name] = e.type === "checkbox" ? e.checked : e.type === "number" ? +e.value : e.value;
     await api("settings", "PUT", d); await refresh();

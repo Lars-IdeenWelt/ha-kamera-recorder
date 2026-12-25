@@ -1,3 +1,10 @@
+## 1.4.0
+
+- Kameras steuern: Schwenken, Zoomen und gespeicherte Positionen direkt im Livebild, in der App und in der Dashboard-Karte
+- Reolink über Home Assistant: zusätzlich Licht, Sirene und automatisches Verfolgen
+- ONVIF-Kameras direkt oder über Home Assistant steuern
+- Freigabe: Auf Wunsch dürfen freigegebene Benutzer die Kameras auch steuern
+
 ## 1.3.0
 
 - Freigabe: Ausgewählte Benutzer ohne Adminrechte dürfen ausgewählte Kameras ansehen

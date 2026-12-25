@@ -284,12 +284,27 @@ class Server:
         return self.controllers[cam["id"]]
 
     async def control_info(self, request):
+        """Fehler landen auch im Protokoll, damit sich Probleme nachvollziehen lassen."""
+        try:
+            return await self._control_info(request)
+        except (Invalid, OnvifError, HAError) as err:
+            _LOG.warning("Steuerung von %s: %s", request.match_info["id"], err)
+            raise
+
+    async def control(self, request):
+        try:
+            return await self._control(request)
+        except (Invalid, OnvifError, HAError) as err:
+            _LOG.warning("Steuerung von %s: %s", request.match_info["id"], err)
+            raise
+
+    async def _control_info(self, request):
         info = await self._controller(request).info()
         if request["role"] != "admin":
             info["switches"] = [s for s in info["switches"] if s["id"] != "siren"]
         return web.json_response(info, headers={"Cache-Control": "no-store"})
 
-    async def control(self, request):
+    async def _control(self, request):
         data = await request.json()
         if not isinstance(data, dict):
             raise Invalid("Ungültige Anfrage")

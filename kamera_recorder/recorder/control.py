@@ -35,12 +35,12 @@ class DirectOnvif:
     async def info(self) -> dict:
         ptz = await self.client.ptz()
         if not ptz:
-            return {"hint": "Die Kamera bietet über ONVIF keine Steuerung an."}
+            return {"hint": "Die Kamera bietet über ONVIF keine Steuerung an.", "about": "Die ONVIF-Verbindung klappt."}
         try:
             presets = await self.client.presets()
         except OnvifError:  # manche Kameras kennen keine Positionen
             presets = []
-        return {"move": ptz["move"], "zoom": ptz["zoom"], "presets": presets}
+        return {"move": ptz["move"], "zoom": ptz["zoom"], "presets": presets, "about": "Direkt über ONVIF."}
 
     async def start(self, move: str) -> None:
         pan, tilt, zoom = (v * SPEED for v in MOVES[move])
@@ -95,21 +95,25 @@ class ViaHome:
         # Nur Entitäten dieses Kanals: am Rekorder hängen auch andere Kameras
         names = [("button", k) for k in (*(f"ptz_{move}" for move in MOVES), "ptz_stop", "guard_go_to")]
         names += [("select", "ptz_preset"), ("number", "zoom"), *((d, k) for d, k, _ in self.SWITCHES)]
+        # Bei mehreren Objektiven hängen die Tasten an einem Unterkanal: MAC_0_sub01_ptz_left
+        prefixes = list(dict.fromkeys((m[1] + (m[2] or ""), m[1], *(f"{m[1]}_sub{n:02d}" for n in range(10)))))
         for domain, key in names:
-            for prefix in dict.fromkeys((m[1] + (m[2] or ""), m[1])):
-                if entry := own.get((domain, f"{prefix}_{key}")):
-                    if entry.get("disabled_by"):
-                        self.off.add(key)
-                    else:
-                        self.found[key] = entry["entity_id"]
-                    break
+            entries = [e for p in prefixes if (e := own.get((domain, f"{p}_{key}")))]
+            if active := next((e for e in entries if not e.get("disabled_by")), None):
+                self.found[key] = active["entity_id"]
+            elif entries:
+                self.off.add(key)
 
     async def info(self) -> dict:
         await self._load()
         if self.platform == "onvif":
-            return {"move": True, "zoom": True, "presets": []}
+            return {"move": True, "zoom": True, "presets": [],
+                    "about": "Über die ONVIF-Integration von Home Assistant. Ob die Kamera sich bewegen kann, ist dort nicht "
+                             "erkennbar. Reagiert sie nicht, steht der Grund in Home Assistant unter Einstellungen → System → Protokolle."}
         if self.platform != "reolink":
-            return {"hint": "Steuern geht über Home Assistant nur bei Kameras der Integrationen Reolink und ONVIF."}
+            return {"hint": "Steuern geht über Home Assistant nur bei Kameras der Integrationen Reolink und ONVIF.",
+                    "about": f"{self.entity} gehört zur Integration „{self.platform}“." if self.platform
+                    else f"{self.entity} wurde in Home Assistant nicht gefunden."}
         f = self.found
         usable = {k for k, e in f.items() if self.ha.state(e) not in (None, "unavailable")}
         attrs = (self.ha.states.get(f.get("ptz_preset", "")) or {}).get("attributes") or {}
@@ -123,10 +127,15 @@ class ViaHome:
             "switches": [{"id": k, "name": name, "on": self.ha.state(f[k]) == "on"}
                          for _, k, name in self.SWITCHES if k in usable],
         }
+        gone = sorted(set(f) - usable)
         if not out["zoom"] and "ptz_zoom_in" in self.off:
             out["hint"] = "Zum Zoomen in Home Assistant beim Gerät die Tasten „PTZ zoom in“ und „PTZ zoom out“ aktivieren."
         elif not any(out.values()):
             out["hint"] = "Für diese Kamera gibt es in Home Assistant keine Steuerung."
+        out["about"] = " ".join(filter(None, (
+            f"Über die Reolink-Integration. Nutzbar: {', '.join(sorted(usable)) or 'nichts'}.",
+            f"In Home Assistant deaktiviert: {', '.join(sorted(self.off))}." if self.off else "",
+            f"Gerade nicht verfügbar: {', '.join(gone)}." if gone else "")))
         return out
 
     async def start(self, move: str) -> None:
@@ -194,6 +203,7 @@ class Controller:
             self.backend = ViaHome(ha, cam["control_entity"])
         else:
             self.backend = DirectOnvif(cam["url"], cam["onvif_port"])
+        self._name = cam["name"]
         self._quiet = quiet
         self._lock = asyncio.Lock()
         self._active = ""
@@ -201,7 +211,7 @@ class Controller:
         self._watch: asyncio.Task | None = None
 
     async def info(self) -> dict:
-        return {"move": False, "zoom": False, "presets": [], "switches": [], "hint": "", **await self.backend.info()}
+        return {"move": False, "zoom": False, "presets": [], "switches": [], "hint": "", "about": "", **await self.backend.info()}
 
     async def move(self, move: str) -> None:
         if move not in MOVES:
@@ -213,6 +223,8 @@ class Controller:
                 return
             if self._active and self._active != move:
                 await self._halt()
+            if self._active != move:
+                _LOG.info("%s: %s", self._name, move)
             # Vor dem Befehl merken: auch wenn die Antwort ausbleibt, kann die Kamera schon laufen
             self._active = move
             self._deadline = time.monotonic() + HOLD
@@ -250,11 +262,13 @@ class Controller:
             if self._active:
                 await self._halt()
             self._quiet(15)
+            _LOG.info("%s: Position %s", self._name, key.strip())
             await self.backend.preset(key)
 
     async def switch(self, key: str, on: bool) -> None:
         async with self._lock:
             self._quiet(5)
+            _LOG.info("%s: %s %s", self._name, key, "an" if on else "aus")
             await self.backend.switch(key, on)
 
     async def close(self) -> None:

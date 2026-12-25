@@ -316,6 +316,20 @@ class Steering(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls[2][2], {"value": 32})
         await c.close()
 
+    async def test_reolink_lens_on_subchannel(self):
+        e = self.entry
+        ha = self.home([e("camera.d", "MAC_0_main"), e("button.d_left", "MAC_0_sub01_ptz_left"),
+                        e("button.d_aus", "MAC_0_ptz_right", off="user"), e("button.d_right", "MAC_0_sub01_ptz_right"),
+                        e("button.weg", "MAC_0_sub01_ptz_up")],
+                       {"button.d_left": ("unknown", {}), "button.d_right": ("unknown", {}), "button.weg": ("unavailable", {})})
+        c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.d"}, ha)
+        info = await c.info()
+        self.assertTrue(info["move"])
+        self.assertIn("nicht verfügbar: ptz_up", info["about"])
+        await c.move("right")
+        self.assertEqual(self.calls[0][1], "button.d_right")
+        await c.close()
+
     async def test_reolink_hints(self):
         c = control.Controller({**self.CAM, "type": "ha", "entity_id": "camera.hof"}, self.reolink(zoom_off=True))
         self.assertIn("zoom in", (await c.info())["hint"])

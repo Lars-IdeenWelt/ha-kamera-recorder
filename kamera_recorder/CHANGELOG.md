@@ -1,3 +1,9 @@
+## 1.7.1
+
+- Reolink-Kameras mit mehreren Objektiven: Steuertasten werden gefunden
+- Kamera bearbeiten: „Steuerung prüfen“ zeigt, was gefunden wurde und woran es hakt
+- Steuerbefehle und Fehler stehen im Protokoll der App
+
 ## 1.7.0
 
 - Dashboard-Karte: Reihenfolge der Kameras im Editor mit Pfeilen festlegen

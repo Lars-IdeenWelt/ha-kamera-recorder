@@ -146,6 +146,7 @@ async function editCam(cam) {
       <div data-if="control=onvif">${field("ONVIF-Port", `<input type="number" name="onvif_port" min="1" max="65535" value="${c.onvif_port}">`, "Reolink: 8000, Tapo: 2020. Benutzername und Passwort kommen aus der Stream-Adresse.")}</div>
       <div data-if="control=ha">${field("Kamera in Home Assistant", `<select name="control_entity">${ents(o.cameras, c.control_entity)}</select>`)}</div>
     </div>
+    ${cam ? `<p><button type="button" id="ct">Steuerung prüfen</button></p><p class="hint" id="cr" role="status"></p>` : ""}
     ${check("on_demand", c.on_demand, "Nur bei Auslösung verbinden", "Für Akku- und Cloud-Kameras wie Ring oder Blink. Ohne Vorlauf und ohne Bewegungserkennung im Bild.")}
     ${check("audio", c.audio, "Ton aufnehmen")}
     ${check("enabled", c.enabled, "Kamera eingeschaltet")}
@@ -203,6 +204,17 @@ async function editCam(cam) {
   };
   if (cam) {
     maskEditor($(".mask", f), mask, cam);
+    $("#ct").onclick = async () => {
+      const out = $("#cr"), changed = ["type", "entity_id", "control", "control_entity", "onvif_port", "url", "ha_control"].some(k => val(k) !== String(cam[k]));
+      if (changed) { out.textContent = "Du hast die Verbindung geändert. Bitte erst speichern, dann prüfen."; return; }
+      $("#ct").disabled = true; out.textContent = "Prüfe …";
+      try {
+        const i = await api(`cameras/${cam.id}/control`);
+        const can = [i.move && "Schwenken", i.zoom && "Zoom", i.presets.length && `${i.presets.length} ${i.presets.length === 1 ? "Position" : "Positionen"}`, ...i.switches.map(s => s.name)].filter(Boolean);
+        out.textContent = [can.length ? `Gefunden: ${can.join(", ")}.` : "Keine Steuerung gefunden.", i.hint, i.about].filter(Boolean).join(" ");
+      } catch (e) { out.textContent = `Fehler: ${e.message}`; }
+      $("#ct").disabled = false;
+    };
     $("#cd").onclick = () => { dlg.close(); confirmBox("Kamera entfernen?", `„${cam.name}“ wird entfernt. Vorhandene Aufnahmen bleiben auf dem NAS.`, "Kamera entfernen", async () => { await api(`cameras/${cam.id}`, "DELETE"); await refresh(); renderCams(); }); };
   }
   $("#cs").onclick = async () => {

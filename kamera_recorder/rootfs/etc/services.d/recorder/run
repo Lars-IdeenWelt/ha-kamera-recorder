@@ -1,0 +1,5 @@
+#!/usr/bin/with-contenv sh
+cd /app || exit 1
+# Reste nach einem Absturz beenden
+killall -q ffmpeg
+exec python3 -u -m recorder

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kamera-Recorder</title>
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header>
+  <nav>
+    <button data-view="cams">Kameras</button>
+    <button data-view="recs">Aufnahmen</button>
+    <button data-view="line">Zeitleiste</button>
+    <button data-view="settings">Einstellungen</button>
+  </nav>
+  <label class="switch" title="Schaltet alle automatischen Aufnahmen"><input type="checkbox" id="master"><span></span>Automatik</label>
+</header>
+<div id="banner" hidden></div>
+<main id="main"></main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="static/app.js"></script>
+</body>
+</html>

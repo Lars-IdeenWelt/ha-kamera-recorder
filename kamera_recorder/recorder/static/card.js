@@ -279,6 +279,7 @@ class Editor extends HTMLElement {
     let cams = [], error = "";
     try { cams = await link.cameras(this._hass); } catch (e) { error = e?.message || "Keine Verbindung zum Kamera-Recorder"; }
     const c = {...DEFAULTS, ...this.config};
+    const rank = x => { const i = c.cameras.indexOf(x.id); return i < 0 ? 1e6 : i; }; // Gewählte zuerst, in ihrer Reihenfolge
     const box = (k, t, h = "") => `<label class="c"><input type="checkbox" data-k="${k}" ${c[k] ? "checked" : ""}><span>${t}${h && `<small>${h}</small>`}</span></label>`;
     const num = (k, t, min, max) => `<label>${t}<input type="number" data-k="${k}" min="${min}" max="${max}" value="${esc(c[k])}"></label>`;
     const sel = (k, t, o) => `<label>${t}<select data-k="${k}">${o.map(([v, n]) => `<option value="${v}" ${c[k] === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
@@ -286,8 +287,10 @@ class Editor extends HTMLElement {
       .kr label{display:block;margin:0 0 14px;color:var(--primary-text-color)}.kr small{display:block;color:var(--secondary-text-color)}
       .kr input:not([type=checkbox]),.kr select{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#ccc);border-radius:8px}
       .kr .c{display:flex;gap:10px;align-items:flex-start}.kr .c input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--primary-color)}
-      .kr fieldset{border:1px solid var(--divider-color,#ccc);border-radius:8px;margin:0 0 14px;padding:12px 12px 0}.kr [hidden]{display:none!important}</style>
-      <div class="kr"><fieldset><legend>Kameras</legend>${error ? `<p>${esc(error)}</p>` : cams.map(x => `<label class="c"><input type="checkbox" class="cam" value="${esc(x.id)}" ${c.cameras.includes(x.id) ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}<small style="margin:0 0 12px">Ohne Auswahl werden alle gezeigt.</small></fieldset>
+      .kr fieldset{border:1px solid var(--divider-color,#ccc);border-radius:8px;margin:0 0 14px;padding:12px 12px 0}.kr [hidden]{display:none!important}
+      .kr .row{display:flex;align-items:center;gap:8px;margin:0 0 8px}.kr .row label{flex:1;margin:0;min-width:0}.kr .row i{font-style:normal;color:var(--secondary-text-color)}
+      .kr .row button{width:44px;height:40px;font:inherit;color:var(--primary-text-color);background:none;border:1px solid var(--divider-color,#ccc);border-radius:8px;cursor:pointer}.kr .row button:disabled{opacity:.3;cursor:default}</style>
+      <div class="kr"><fieldset><legend>Kameras</legend>${error ? `<p>${esc(error)}</p>` : `<div class="cams">${[...cams].sort((a, b) => rank(a) - rank(b)).map(x => `<div class="row"><label class="c"><input type="checkbox" class="cam" value="${esc(x.id)}" ${c.cameras.includes(x.id) ? "checked" : ""}><span>${esc(x.name)}</span></label><i></i><button type="button" data-d="-1" aria-label="${esc(x.name)} nach oben">▲</button><button type="button" data-d="1" aria-label="${esc(x.name)} nach unten">▼</button></div>`).join("")}</div>`}<small style="margin:0 0 12px">Mit den Pfeilen legst du die Reihenfolge fest. Ohne Auswahl werden alle gezeigt.</small></fieldset>
       ${sel("layout", "Darstellung", [["rotate", "Abwechselnd, eine Kamera zur Zeit"], ["grid", "Alle nebeneinander"]])}
       <div data-if="rotate">${num("interval", "Wechsel alle (Sekunden)", 2, 600)}${box("jump", "Bei Bewegung sofort zu dieser Kamera springen")}</div>
       <div data-if="grid">${num("columns", "Spalten", 1, 6)}</div>
@@ -296,19 +299,48 @@ class Editor extends HTMLElement {
       ${box("steer", "Steuerkreuz im Bild", "Kreuz, Zoom und Zahnrad bei steuerbaren Kameras. Sehr kleine Bilder zeigen nur das Zahnrad.")}
       ${num("refresh", "Einzelbild erneuern alle (Sekunden)", 1, 600)}${box("names", "Kameranamen anzeigen")}
       <label>Titel (optional)<input data-k="title" value="${esc(c.title)}"></label></div>`;
-    this.onchange = () => this.save(cams.map(x => x.id), !error);
+    this.onchange = e => {
+      if (e.target.classList.contains("cam")) this.arrange(e.target.closest(".row"));
+      this.save(!error);
+    };
+    this.querySelectorAll(".row button").forEach(b => b.onclick = () => this.move(b, !error));
+    this.arrange();
     this.sync();
   }
   sync() { const l = this.querySelector('[data-k="layout"]')?.value; this.querySelectorAll("[data-if]").forEach(e => e.hidden = e.dataset.if !== l); }
-  save(known, loaded) {
+  rows(on) { return [...this.querySelectorAll(".row")].filter(r => on === undefined || r.querySelector(".cam").checked === on); }
+  /* Gewählte Kameras oben halten und nummerieren; eine neu gewählte kommt ans Ende der gewählten */
+  arrange(changed) {
+    if (changed) {
+      const focus = document.activeElement, rest = this.rows(true).filter(r => r !== changed);
+      if (rest.length) rest.at(-1).after(changed); else changed.parentNode.prepend(changed);
+      if (changed.contains(focus)) focus.focus();
+    }
+    const on = this.rows(true), list = on.length ? on : this.rows();
+    for (const r of this.rows()) {
+      const at = list.indexOf(r), [up, down] = r.querySelectorAll("button");
+      r.querySelector("i").textContent = on.length && at >= 0 ? `${at + 1}.` : "";
+      up.disabled = at <= 0; down.disabled = at < 0 || at === list.length - 1;
+    }
+  }
+  move(button, loaded) {
+    // Ohne Auswahl werden alle gezeigt: eine eigene Reihenfolge braucht dann alle als Auswahl
+    if (!this.rows(true).length) this.rows().forEach(r => r.querySelector(".cam").checked = true);
+    const row = button.closest(".row"), list = this.rows(true), other = list[list.indexOf(row) + +button.dataset.d];
+    if (!other) return;
+    if (button.dataset.d === "1") other.after(row); else other.before(row);
+    this.arrange();
+    (button.disabled ? row.querySelector("button:not(:disabled)") : button)?.focus();
+    this.save(loaded);
+  }
+  save(loaded) {
     const out = {...this.config};
     for (const e of this.querySelectorAll("[data-k]")) {
       const k = e.dataset.k, v = e.type === "checkbox" ? e.checked : e.type === "number" ? Math.min(+e.max, Math.max(+e.min, +e.value || DEFAULTS[k])) : e.value;
       if (v === DEFAULTS[k] && !["layout", "interval"].includes(k)) delete out[k]; else out[k] = v;
     }
     if (loaded) {
-      const on = [...this.querySelectorAll(".cam:checked")].map(e => e.value), had = (this.config.cameras || []).filter(id => on.includes(id));
-      const list = [...had, ...on.filter(id => !had.includes(id))]; // Reihenfolge der Auswahl behalten
+      const list = this.rows(true).map(r => r.querySelector(".cam").value);
       if (list.length) out.cameras = list; else delete out.cameras;
     }
     this.config = out; this.sync();

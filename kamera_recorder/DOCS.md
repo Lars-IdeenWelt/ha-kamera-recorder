@@ -77,7 +77,9 @@ Im Editor der Karte wählst du die Kameras und die Darstellung: abwechselnd alle
 
 **Steuern in der Karte:** Bei steuerbaren Kameras liegen Kreuz und Zoom halb durchsichtig im Bild. Das Zahnrad öffnet Positionen, Licht, Verfolgen und Sirene. Beim Steuern zeigt die Karte Livevideo und wechselt nicht zur nächsten Kamera, bis etwa 15 Sekunden nach der letzten Bedienung. Die Leiste schließt sich nach einer Minute ohne Bedienung. Sehr kleine Bilder zeigen nur das Zahnrad, die Pfeile liegen dann in der Leiste. Abschalten lässt sich das im Editor mit „Steuerkreuz im Bild“.
 
-Als YAML, hier gibt `cameras` auch die Reihenfolge vor:
+**Reihenfolge:** Im Editor verschiebst du die Kameras mit ▲ und ▼. In dieser Reihenfolge wechseln sie sich ab oder stehen nebeneinander. Springt die Karte bei Bewegung zu einer Kamera, geht es danach von dort aus weiter. Sobald du sortierst, sind die gezeigten Kameras fest ausgewählt. Eine später hinzugefügte Kamera hakst du dann im Editor an.
+
+Als YAML, `cameras` gibt auch hier die Reihenfolge vor:
 
 ```yaml
 type: custom:kamera-recorder-card

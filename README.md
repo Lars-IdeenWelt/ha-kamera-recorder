@@ -63,7 +63,7 @@ In der Dashboard-Karte liegen Kreuz und Zoom direkt im Bild, das Zahnrad öffnet
 
 ### Dashboard-Karte
 
-Kameras abwechselnd, nebeneinander oder nur bei Bewegung zeigen. Eingestellt wird alles im Editor der Karte.
+Kameras abwechselnd, nebeneinander oder nur bei Bewegung zeigen, in deiner eigenen Reihenfolge. Eingestellt wird alles im Editor der Karte.
 
 ![Dashboard-Karte in drei Darstellungen und ihr Editor](bilder/dashboard-karte.png)
 

@@ -1,5 +1,5 @@
 name: Kamera-Recorder
-version: "1.6.0"
+version: "1.7.0"
 slug: kamera_recorder
 description: Kameras einbinden und bei Bewegung oder per Bewegungsmelder auf ein NAS aufnehmen
 arch:

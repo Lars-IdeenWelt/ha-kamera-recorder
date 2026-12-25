@@ -1,6 +1,7 @@
 /* Kamerasteuerung: Bedienfeld unter dem Livebild und Steuerkreuz im Bild der Dashboard-Karte. */
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const PAD = [["up", "Nach oben", "▲"], ["left", "Nach links", "◀"], ["right", "Nach rechts", "▶"], ["down", "Nach unten", "▼"]];
+// \uFE0E: iPhones zeigen die Pfeile sonst als bunte Emojis
+const PAD = [["up", "Nach oben", "▲"], ["left", "Nach links", "◀\uFE0E"], ["right", "Nach rechts", "▶\uFE0E"], ["down", "Nach unten", "▼"]];
 const ZOOM = [["zoom_in", "Heranzoomen", "+"], ["zoom_out", "Herauszoomen", "−"]];
 const moveButtons = list => list.map(([move, label, sign]) => `<button type="button" class="${move}" data-move="${move}" aria-label="${label}" title="${label}">${sign}</button>`).join("");
 const presetButtons = i => i.presets.map(p => `<button type="button" data-preset="${esc(p.id)}">${esc(p.name)}</button>`).join("");

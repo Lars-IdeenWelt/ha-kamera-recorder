@@ -1,3 +1,7 @@
+## 1.7.0
+
+- Dashboard-Karte: Reihenfolge der Kameras im Editor mit Pfeilen festlegen
+
 ## 1.6.0
 
 - Dashboard-Karte: kleines Steuerkreuz mit Zoom direkt im Bild, hinter dem Zahnrad Positionen, Licht, Verfolgen und Sirene

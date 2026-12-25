@@ -20,7 +20,7 @@ Die Aufnahmen liegen als MP4 unter `Kamera-Aufnahmen/<Kamera>/<Datum>/`.
 
 ## Kameras steuern
 
-Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Karte. Pfeile und Zoom gedrückt halten, beim Loslassen hält die Kamera an. Die Taste „Kreuz im Bild“ legt Pfeile und Zoom halb durchsichtig über das Livebild. Die Wahl merkt sich jedes Gerät für sich.
+Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Karte. Pfeile und Zoom gedrückt halten, beim Loslassen hält die Kamera an.
 
 | Kamera | Einstellung unter *Bearbeiten* | Möglich |
 |---|---|---|
@@ -75,6 +75,8 @@ Die Sensoren lassen sich in Home Assistant nicht umbenennen oder einem Bereich z
 
 Im Editor der Karte wählst du die Kameras und die Darstellung: abwechselnd alle paar Sekunden oder nebeneinander. Mit „Nur bei Bewegung oder Aufnahme“ erscheint die Karte nur, wenn etwas passiert. Antippen öffnet das Livebild, Wischen oder die Pfeile wechseln die Kamera von Hand.
 
+**Steuern in der Karte:** Bei steuerbaren Kameras liegen Kreuz und Zoom halb durchsichtig im Bild. Das Zahnrad öffnet Positionen, Licht, Verfolgen und Sirene. Beim Steuern zeigt die Karte Livevideo und wechselt nicht zur nächsten Kamera, bis etwa 15 Sekunden nach der letzten Bedienung. Die Leiste schließt sich nach einer Minute ohne Bedienung. Sehr kleine Bilder zeigen nur das Zahnrad, die Pfeile liegen dann in der Leiste. Abschalten lässt sich das im Editor mit „Steuerkreuz im Bild“.
+
 Als YAML, hier gibt `cameras` auch die Reihenfolge vor:
 
 ```yaml
@@ -85,6 +87,7 @@ cameras:
 layout: rotate     # rotate oder grid
 interval: 8        # Sekunden bis zum Wechsel
 show: always       # always oder motion
+steer: true        # Steuerkreuz im Bild
 ```
 
 Benutzer ohne Administratorrechte brauchen eine Freigabe, siehe unten. Um die Karte abzulegen, hat die App Schreibzugriff auf den Konfigurationsordner von Home Assistant. Sie schreibt dort nur `www/kamera-recorder-card.js`.

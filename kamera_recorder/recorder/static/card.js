@@ -3,7 +3,7 @@
 "use strict";
 const SLUG = "__SLUG__", TAG = "kamera-recorder-card";
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
-const DEFAULTS = {title: "", cameras: [], layout: "rotate", interval: 8, columns: 2, show: "always", jump: true, live: false, refresh: 3, names: true};
+const DEFAULTS = {title: "", cameras: [], layout: "rotate", interval: 8, columns: 2, show: "always", jump: true, live: false, refresh: 3, names: true, steer: true};
 const OBJ = {person: "Person", vehicle: "Fahrzeug", animal: "Tier"};
 const TRIGGER = {motion: "Bewegung", sensor: "Bewegungsmelder", manual: "Aufnahme", continuous: "", linked: "Mitaufnahme"};
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -53,8 +53,11 @@ h2{margin:0;padding:12px 16px;font-size:var(--ha-card-header-font-size,20px);fon
 button{font:inherit;border:0;cursor:pointer}
 .tile{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;background:#0b0e10;overflow:hidden}
 .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.stage .tile{position:absolute;inset:0;height:100%;aspect-ratio:auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
-.stage .tile.on{opacity:1;visibility:visible}.stage::before{content:"";display:block;padding-top:56.25%}
+.cell{position:relative;min-width:0}.layer{position:absolute;inset:0;z-index:2;pointer-events:none}
+.stage .cell{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}.stage .tile{height:100%;aspect-ratio:auto}
+.stage .cell.on{opacity:1;visibility:visible}
+.cell:has(.layer[cross]) .name{max-width:calc(100% - 186px)}.cell:has(.layer[open]) .name{bottom:62px}.cell:has(.layer) .tag{max-width:calc(100% - 62px)}
+.stage.steer .dots{right:auto;left:50%;transform:translateX(-50%)}.stage.steer.narrow .dots{bottom:auto;top:16px}.stage.open .dots,.stage.open .nav{display:none}.stage::before{content:"";display:block;padding-top:56.25%}
 .name,.tag{position:absolute;left:8px;color:#fff;background:rgba(0,0,0,.65);border-radius:6px;padding:2px 8px;font-size:14px;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .name{bottom:8px}.tag{top:8px}.tag::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff4a41;margin-right:6px}
 .none{position:absolute;inset:0;display:grid;place-items:center;color:#c3ccd1;font-size:14px;padding:12px}
@@ -69,7 +72,7 @@ dialog::backdrop{background:rgba(0,0,0,.8)}
 .bar{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 16px}
 .bar button{background:none;color:#fff;font-size:20px;width:44px;height:44px}
 .big{position:relative;aspect-ratio:16/9;max-height:82dvh;width:100%}.big img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.big.steer{max-height:62dvh}
-@media (prefers-reduced-motion:reduce){.stage .tile{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.stage .cell{transition:none}}`;
 
 class Card extends HTMLElement {
   static getStubConfig() { return {layout: "rotate", interval: 8}; }
@@ -97,7 +100,8 @@ class Card extends HTMLElement {
   connectedCallback() { if (this._hass) this.start(); }
   disconnectedCallback() {
     clearInterval(this.timer); clearTimeout(this.poller); this.timer = 0; this.run = (this.run || 0) + 1;
-    for (const t of this.tiles.values()) this.stopLive(t);
+    this.use = null;
+    for (const t of this.tiles.values()) { this.stopLive(t); this.unsteer(t); }
     this.shadowRoot.querySelector("dialog")?.close();
   }
   start() {
@@ -119,14 +123,15 @@ class Card extends HTMLElement {
   visible() {
     const c = this.config, all = this.data || [];
     const list = c.cameras.length ? c.cameras.map(id => all.find(x => x.id === id)).filter(Boolean) : all;
-    return c.show === "motion" ? list.filter(x => x.active) : list;
+    return c.show === "motion" ? list.filter(x => x.active || this.engaged(x.id)) : list;
   }
   update() {
     const c = this.config, list = this.visible(), root = this.shadowRoot;
     const problem = this.error || (!this.data ? "Kameras werden geladen …" : list.length ? "" : c.show === "motion" ? "Zurzeit keine Bewegung" : "Keine Kamera ausgewählt");
     this.show(!(c.show === "motion" && this.data && !this.error && !list.length && !this._preview));
-    const key = JSON.stringify([c, problem, list.map(x => [x.id, x.name])]);
-    if (key !== this.key) { this.key = key; this.build(list, problem); }
+    const key = JSON.stringify([c, problem, list.map(x => [x.id, x.name, x.steerable])]);
+    // Während jemand steuert, bleibt die Karte stehen
+    if (key !== this.key && (!this.key || problem || !this.engaged())) { this.key = key; this.build(list, problem); }
     for (const cam of list) {
       const t = this.tiles.get(cam.id); if (!t) continue;
       const label = cam.objects.map(o => OBJ[o]).join(", ") || TRIGGER[cam.trigger] || "";
@@ -142,12 +147,13 @@ class Card extends HTMLElement {
   }
   build(list, problem) {
     const c = this.config, root = this.shadowRoot, rotate = c.layout === "rotate";
-    for (const t of this.tiles.values()) this.stopLive(t);
+    for (const t of this.tiles.values()) { this.stopLive(t); this.unsteer(t); }
+    this.use = null;
     const old = this.tiles; this.tiles = new Map();
     let dlg = root.querySelector("dialog");
     if (!dlg) { root.innerHTML = `<style>${STYLE}</style><ha-card></ha-card><dialog></dialog>`; dlg = root.querySelector("dialog"); dlg.onclick = e => e.target === dlg && dlg.close(); dlg.onclose = () => { const i = dlg.querySelector(".live"); if (i) i.src = BLANK; dlg.innerHTML = ""; }; }
     const card = root.querySelector("ha-card");
-    card.innerHTML = (c.title ? `<h2>${esc(c.title)}</h2>` : "") + (problem ? `<div class="msg">${esc(problem)}</div>` : `<div class="${rotate ? "stage" : "grid"}"></div>`);
+    card.innerHTML = (c.title ? `<h2>${esc(c.title)}</h2>` : "") + (problem ? `<div class="msg">${esc(problem)}</div>` : `<div class="${rotate ? "stage" : "grid"}${c.steer && list.some(x => x.steerable) ? " steer" : ""}"></div>`);
     if (problem) return;
     const box = card.lastElementChild;
     if (!rotate) box.style.gridTemplateColumns = `repeat(${Math.min(c.columns, list.length)},minmax(0,1fr))`;
@@ -155,13 +161,15 @@ class Card extends HTMLElement {
       const el = document.createElement("button");
       el.type = "button"; el.className = "tile";
       el.innerHTML = `<span class="none">Bild wird geladen …</span><img class="snap" alt="" hidden><img class="live" alt="" hidden>${c.names ? `<span class="name">${esc(cam.name)}</span>` : ""}<span class="tag" hidden></span>`;
-      const t = {el, id: cam.id, snap: el.querySelector(".snap"), live: el.querySelector(".live"), none: el.querySelector(".none"), tag: el.querySelector(".tag"), next: 0, busy: false, on: false};
+      const cell = document.createElement("div"); cell.className = "cell"; cell.append(el);
+      const t = {el, cell, layer: null, over: null, retry: 0, id: cam.id, snap: el.querySelector(".snap"), live: el.querySelector(".live"), none: el.querySelector(".none"), tag: el.querySelector(".tag"), next: 0, busy: false, on: false};
       const before = old.get(cam.id); // vorhandenes Bild behalten, damit nichts flackert
       if (before && !before.snap.hidden) { t.snap.src = before.snap.src; t.snap.hidden = false; t.none.hidden = true; }
       t.live.onload = () => { if (t.on) t.live.hidden = false; };
       t.live.onerror = () => { t.live.hidden = true; };
       el.onclick = () => { if (!this.swiped) this.openLive(cam.id); };
-      this.tiles.set(cam.id, t); box.append(el);
+      if (c.steer && cam.steerable) { t.layer = document.createElement("div"); t.layer.className = "layer"; cell.append(t.layer); }
+      this.tiles.set(cam.id, t); box.append(cell);
     }
     if (rotate) {
       if (!this.tiles.has(this.current)) { this.current = list[0].id; this.since = Date.now(); }
@@ -169,7 +177,7 @@ class Card extends HTMLElement {
         box.insertAdjacentHTML("beforeend", `<button type="button" class="nav l" aria-label="Vorherige Kamera">‹</button><button type="button" class="nav r" aria-label="Nächste Kamera">›</button><div class="dots">${list.map(() => "<i></i>").join("")}</div>`);
         box.querySelector(".l").onclick = () => this.step(-1, true); box.querySelector(".r").onclick = () => this.step(1, true);
         let x = null;
-        box.onpointerdown = e => { x = e.clientX; this.swiped = false; };
+        box.onpointerdown = e => { if (e.target.closest(".layer")) return; x = e.clientX; this.swiped = false; };
         box.onpointerup = e => { const d = x === null ? 0 : e.clientX - x; x = null; if (Math.abs(d) > 40) { this.swiped = true; this.step(d < 0 ? 1 : -1, true); setTimeout(() => this.swiped = false, 50); } };
         box.style.touchAction = "pan-y";
       }
@@ -179,6 +187,7 @@ class Card extends HTMLElement {
     const ids = [...this.tiles.keys()], busy = this.visible().filter(x => x.active).map(x => x.id);
     let pool = !manual && this.config.jump && busy.length ? busy : ids;
     const i = pool.indexOf(this.current);
+    if (manual) this.release();
     this.current = i < 0 ? pool[0] : pool[(i + dir + pool.length) % pool.length];
     this.since = Date.now();
     if (manual) this.hold = Date.now() + 15000; // nach dem Antippen kurz stehen bleiben
@@ -187,21 +196,26 @@ class Card extends HTMLElement {
   tick() {
     if (document.hidden || !this.tiles.size || this.hidden) return;
     const c = this.config, now = Date.now(), rotate = c.layout === "rotate";
-    if (rotate && now > this.hold && !this.shadowRoot.querySelector("dialog")?.open) {
+    if (this.use && !this.engaged()) this.release();
+    if (rotate && now > this.hold && !this.engaged() && !this.shadowRoot.querySelector("dialog")?.open) {
       const busy = c.jump ? this.visible().filter(x => x.active).map(x => x.id) : [];
       if (busy.length && !busy.includes(this.current)) { this.step(1); return; }
       if (now - this.since >= c.interval * 1000 && this.tiles.size > 1) { this.step(1); return; }
     }
     const ids = [...this.tiles.keys()], at = ids.indexOf(this.current);
+    const stage = this.shadowRoot.querySelector(".stage");
+    if (stage) { stage.classList.toggle("open", !!this.use?.open); stage.classList.toggle("narrow", stage.clientWidth < 440); }
     if (rotate) this.shadowRoot.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("on", i === at));
     for (const t of this.tiles.values()) {
       const shown = !rotate || t.id === this.current;
-      t.el.classList.toggle("on", shown);
+      t.cell.classList.toggle("on", shown);
+      if (shown && t.layer && !t.over && now > t.retry) this.steerIn(t);
       // Das nächste Bild vorab laden, damit der Wechsel sofort sitzt
       const soon = rotate && t.id === ids[(at + 1) % ids.length] && now - this.since > (c.interval - 3) * 1000;
-      if ((shown && (!c.live || t.live.hidden)) || soon) this.loadSnap(t, now);
-      if (c.live && shown && !t.on) { t.on = true; t.live.src = `${link.base}api/cameras/${t.id}/live?t=${now}`; }
-      if (!shown && t.on) this.stopLive(t);
+      const live = shown && (c.live || this.engaged(t.id)); // zum Steuern wären Einzelbilder zu träge
+      if ((shown && t.live.hidden) || soon) this.loadSnap(t, now);
+      if (live && !t.on) { t.on = true; t.live.src = `${link.base}api/cameras/${t.id}/live?t=${now}`; }
+      if (!live && t.on) { this.stopLive(t); t.next = 0; }
     }
   }
   loadSnap(t, now) {
@@ -215,10 +229,27 @@ class Card extends HTMLElement {
     img.onload = () => done(true); img.onerror = () => done(false);
     img.src = `${link.base}api/cameras/${t.id}/snapshot?t=${now}`;
   }
+  engaged(id) { return !!this.use && Date.now() < this.use.until && (!id || this.use.id === id); }
+  release() { const t = this.tiles.get(this.use?.id); this.use = null; t?.over?.close?.(); }
+  unsteer(t) { t.over?.end?.(); t.over = null; }
+  async steerIn(t) {
+    const mine = t.over = {}; // Platzhalter, solange geladen wird
+    try {
+      const url = new URL(link.base, location.href), {overlay} = await import(new URL("static/control.js", url));
+      const over = await overlay(t.layer, new URL(`api/cameras/${encodeURIComponent(t.id)}/control`, url), open => {
+        if (this.use && this.use.id !== t.id) this.release();
+        // Offene Leiste nach einer Minute schließen, sonst nach 15 Sekunden zurück zum Normalbetrieb
+        this.use = {id: t.id, open, until: Date.now() + (open ? 60000 : 15000)};
+        this.tick();
+      });
+      if (t.over !== mine) over?.end(); else if (over) t.over = over;
+    } catch { if (t.over === mine) { t.over = null; t.retry = Date.now() + 30000; } }
+  }
   stopLive(t) { t.on = false; t.live.hidden = true; t.live.src = BLANK; }
   openLive(id) {
     const dlg = this.shadowRoot.querySelector("dialog"), cam = this.data.find(x => x.id === id), t = this.tiles.get(id);
     if (!cam) return;
+    this.release();
     dlg.setAttribute("aria-label", `Livebild ${cam.name}`);
     dlg.innerHTML = `<div class="bar"><span>${esc(cam.name)}</span><button type="button" aria-label="Schließen">✕</button></div><div class="big${cam.steerable ? " steer" : ""}"><span class="none">Livebild wird geladen …</span><img alt="" ${t && !t.snap.hidden ? `src="${esc(t.snap.src)}"` : "hidden"}><img class="live" alt="Livebild ${esc(cam.name)}" src="${link.base}api/cameras/${esc(id)}/live?t=${Date.now()}"></div><div class="ctlbox"></div>`;
     if (cam.steerable) this.steer(dlg, id);
@@ -234,7 +265,7 @@ Card.prototype.steer = async function (dlg, id) {
   try {
     const {mount} = await import(new URL("static/control.js", url));
     if (!box.isConnected) return;
-    const stop = await mount(box, new URL(`api/cameras/${encodeURIComponent(id)}/control`, url), dlg.querySelector(".big"));
+    const stop = await mount(box, new URL(`api/cameras/${encodeURIComponent(id)}/control`, url));
     if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
   } catch { box.textContent = "Die Steuerung konnte nicht geladen werden."; }
 };
@@ -262,6 +293,7 @@ class Editor extends HTMLElement {
       <div data-if="grid">${num("columns", "Spalten", 1, 6)}</div>
       ${sel("show", "Kameras einblenden", [["always", "Immer"], ["motion", "Nur bei Bewegung oder Aufnahme"]])}
       ${box("live", "Livevideo statt Einzelbilder", "Braucht mehr Rechenleistung und Datenvolumen. Beim Antippen öffnet sich das Livebild immer.")}
+      ${box("steer", "Steuerkreuz im Bild", "Kreuz, Zoom und Zahnrad bei steuerbaren Kameras. Sehr kleine Bilder zeigen nur das Zahnrad.")}
       ${num("refresh", "Einzelbild erneuern alle (Sekunden)", 1, 600)}${box("names", "Kameranamen anzeigen")}
       <label>Titel (optional)<input data-k="title" value="${esc(c.title)}"></label></div>`;
     this.onchange = () => this.save(cams.map(x => x.id), !error);

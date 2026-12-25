@@ -1,3 +1,8 @@
+## 1.6.0
+
+- Dashboard-Karte: kleines Steuerkreuz mit Zoom direkt im Bild, hinter dem Zahnrad Positionen, Licht, Verfolgen und Sirene
+- Im großen Livebild liegt die Steuerung wieder fest unter dem Bild, die Taste „Kreuz im Bild“ entfällt
+
 ## 1.5.0
 
 - Steuerkreuz und Zoom lassen sich wahlweise halb durchsichtig über das Livebild legen

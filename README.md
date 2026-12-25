@@ -57,9 +57,9 @@ Empfindlichkeit wählen, Objekte festlegen und Bereiche ausblenden, die nichts a
 
 ### Kamera steuern
 
-Pfeile gedrückt halten, auf Wunsch halb durchsichtig direkt im Bild. Gespeicherte Positionen mit einem Tippen anfahren. Geht auch in der Dashboard-Karte.
+In der Dashboard-Karte liegen Kreuz und Zoom direkt im Bild, das Zahnrad öffnet Positionen, Licht, Verfolgen und Sirene. Im großen Livebild steht die Steuerung unter dem Bild.
 
-<img src="bilder/steuerung.png" alt="Livebild mit Pfeilen, Zoom, Positionen und Licht" width="640">
+![Dashboard-Karte mit Steuerkreuz, daneben mit geöffneter Leiste](bilder/steuerung.png)
 
 ### Dashboard-Karte
 

@@ -100,7 +100,7 @@ function loadPics() {
 }
 function live(c) {
   if (!c.status) return;
-  open(`${head(c.name)}<img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}"><div class="pad"><p class="mute" id="livehint">Das Livebild wird geladen. Je nach Kamera dauert das einige Sekunden.</p></div><div id="ctl"></div>`, true);
+  open(`${head(c.name)}<div class="livebox"><img class="live" alt="Livebild ${esc(c.name)}" src="api/cameras/${esc(c.id)}/live?t=${Date.now()}"></div><div class="pad"><p class="mute" id="livehint">Das Livebild wird geladen. Je nach Kamera dauert das einige Sekunden.</p></div><div id="ctl"></div>`, true);
   if (c.steerable) steer($("#ctl"), c.id);
   const img = $(".live"), hint = $("#livehint");
   img.onload = () => hint.hidden = true;
@@ -111,7 +111,7 @@ function live(c) {
 async function steer(box, id) {
   const {mount} = await import("./control.js");
   if (!box.isConnected) return;
-  const stop = await mount(box, `api/cameras/${id}/control`);
+  const stop = await mount(box, `api/cameras/${id}/control`, $(".livebox", dlg));
   if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
 }
 

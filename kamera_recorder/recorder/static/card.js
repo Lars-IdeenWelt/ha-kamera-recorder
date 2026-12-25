@@ -234,7 +234,7 @@ Card.prototype.steer = async function (dlg, id) {
   try {
     const {mount} = await import(new URL("static/control.js", url));
     if (!box.isConnected) return;
-    const stop = await mount(box, new URL(`api/cameras/${encodeURIComponent(id)}/control`, url));
+    const stop = await mount(box, new URL(`api/cameras/${encodeURIComponent(id)}/control`, url), dlg.querySelector(".big"));
     if (box.isConnected) dlg.addEventListener("close", stop, {once: true}); else stop();
   } catch { box.textContent = "Die Steuerung konnte nicht geladen werden."; }
 };

@@ -57,7 +57,7 @@ Empfindlichkeit wählen, Objekte festlegen und Bereiche ausblenden, die nichts a
 
 ### Kamera steuern
 
-Pfeile gedrückt halten, gespeicherte Positionen mit einem Tippen anfahren. Geht auch in der Dashboard-Karte.
+Pfeile gedrückt halten, auf Wunsch halb durchsichtig direkt im Bild. Gespeicherte Positionen mit einem Tippen anfahren. Geht auch in der Dashboard-Karte.
 
 <img src="bilder/steuerung.png" alt="Livebild mit Pfeilen, Zoom, Positionen und Licht" width="640">
 

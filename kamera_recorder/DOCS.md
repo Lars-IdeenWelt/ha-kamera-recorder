@@ -20,7 +20,7 @@ Die Aufnahmen liegen als MP4 unter `Kamera-Aufnahmen/<Kamera>/<Datum>/`.
 
 ## Kameras steuern
 
-Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Karte. Pfeile und Zoom gedrückt halten, beim Loslassen hält die Kamera an.
+Das Bedienfeld erscheint unter dem Livebild, in der App und in der Dashboard-Karte. Pfeile und Zoom gedrückt halten, beim Loslassen hält die Kamera an. Die Taste „Kreuz im Bild“ legt Pfeile und Zoom halb durchsichtig über das Livebild. Die Wahl merkt sich jedes Gerät für sich.
 
 | Kamera | Einstellung unter *Bearbeiten* | Möglich |
 |---|---|---|

@@ -1,3 +1,7 @@
+## 1.5.0
+
+- Steuerkreuz und Zoom lassen sich wahlweise halb durchsichtig über das Livebild legen
+
 ## 1.4.0
 
 - Kameras steuern: Schwenken, Zoomen und gespeicherte Positionen direkt im Livebild, in der App und in der Dashboard-Karte
